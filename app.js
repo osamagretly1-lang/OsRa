@@ -1,6 +1,6 @@
 // OsRa full-site merge — preserves the archived photo-linking engine and the standalone R103 link-fix layer.
 window.__osraBootAt=performance.now();
-const OSRA_BUILD='OsRa v122 — 2026-11-12 — R7 FULL MERGE + BIRTHDAY + HQ QUALITY MODES';
+const OSRA_BUILD='OsRa v122 — 2026-11-18 — R113 CALENDAR OCCASIONS STAGED LINKING';
 const OSRA_3D_ASSETS={osama:'assets/osama-3d.png',rania:'assets/rania-3d.png'};
 const OSRA_MASCOT_ASSETS=[
  {key:'dog',src:'assets/mascots/dog.png',label:'الكلب'},
@@ -1129,7 +1129,21 @@ function scheduleSafetySnapshot(){clearTimeout(safetyTimer);safetyTimer=setTimeo
 const save=async()=>{await put('state',{key:'main',value:state});scheduleSafetySnapshot();};
 function fmt(v){if(!v)return'بدون تاريخ';const d=new Date(v+'T00:00:00');return isNaN(d)?'بدون تاريخ':d.toLocaleDateString('ar-EG',{year:'numeric',month:'long',day:'numeric'})}
 function rangeLabel(m){const a=m?.date||'';const b=m?.endDate||a;if(!a)return'بدون تاريخ';return b&&b!==a?`من ${fmt(a)} إلى ${fmt(b)}`:fmt(a)}
-function duration(from){if(!from)return'لم نحدد التاريخ بعد';const a=new Date(from+'T00:00:00'),b=new Date(today()+'T00:00:00');if(a>b)return'لم يبدأ بعد';let y=b.getFullYear()-a.getFullYear(),m=b.getMonth()-a.getMonth(),d=b.getDate()-a.getDate();if(d<0){m--;d+=new Date(b.getFullYear(),b.getMonth(),0).getDate()}if(m<0){y--;m+=12}return [y&&`${y} سنة`,m&&`${m} شهر`,d&&`${d} يوم`].filter(Boolean).join(' و ')||'اليوم'}
+function calendarDurationParts(from,to=today()){
+ const parse=value=>{const m=String(value||'').match(/^(\d{4})-(\d{2})-(\d{2})$/);if(!m)return null;const d=new Date(Number(m[1]),Number(m[2])-1,Number(m[3]));return d.getFullYear()===Number(m[1])&&d.getMonth()===Number(m[2])-1&&d.getDate()===Number(m[3])?d:null};
+ const start=parse(from),end=parse(to);if(!start||!end)return null;
+ if(start>end)return null;
+ const dayOfMonth=start.getDate(),monthDistance=(end.getFullYear()-start.getFullYear())*12+(end.getMonth()-start.getMonth());
+ const addClampedMonths=months=>{const first=new Date(start.getFullYear(),start.getMonth()+months,1),last=new Date(first.getFullYear(),first.getMonth()+1,0).getDate();return new Date(first.getFullYear(),first.getMonth(),Math.min(dayOfMonth,last))};
+ let fullMonths=monthDistance,anchor=addClampedMonths(fullMonths);if(anchor>end){fullMonths--;anchor=addClampedMonths(fullMonths)}
+ const ordinal=d=>Math.floor(Date.UTC(d.getFullYear(),d.getMonth(),d.getDate())/86400000);
+ const yearsTotal=Math.floor(fullMonths/12),decades=Math.floor(yearsTotal/10),years=yearsTotal%10,months=fullMonths%12,days=Math.max(0,ordinal(end)-ordinal(anchor));
+ return {decades,years,months,days,totalMonths:fullMonths};
+}
+function calendarCountUnit(value,singular,dual,plural,afterTen){if(!value)return '';const word=value===1?singular:value===2?dual:value<=10?plural:afterTen;return `${value} ${word}`}
+function calendarDurationLabel(parts){if(!parts)return '';const {decades,years,months,days}=parts;return [calendarCountUnit(decades,'عقد','عقدان','عقود','عقدًا'),calendarCountUnit(years,'سنة','سنتان','سنوات','سنة'),calendarCountUnit(months,'شهر','شهران','أشهر','شهرًا'),calendarCountUnit(days,'يوم','يومان','أيام','يومًا')].filter(Boolean).join(' و ')||'اليوم'}
+function calendarSpan(from,to){return calendarDurationLabel(calendarDurationParts(from,to))}
+function duration(from){if(!from)return'لم نحدد التاريخ بعد';if(String(from)>today())return'لم يبدأ بعد';return calendarSpan(from,today())||'تاريخ غير صالح'}
 function annual(v){if(!v)return null;const [y,m,d]=v.split('-').map(Number),n=new Date(),t=new Date(n.getFullYear(),m-1,d),z=new Date(n.getFullYear(),n.getMonth(),n.getDate());if(t<z)t.setFullYear(t.getFullYear()+1);return {date:t,days:Math.ceil((t-z)/86400000)}}
 function dayLabel(n){return n===0?'اليوم ❤️':n===1?'غدًا':`بعد ${n} يومًا`}
 function seed(){return [...today().replaceAll('-','')].reduce((a,c)=>a+c.charCodeAt(0),0)}
@@ -1172,8 +1186,14 @@ function countdownInfo(x){
  if(x.annual){const target=new Date(now.getFullYear(),d.getMonth(),d.getDate());if(target<now)target.setFullYear(target.getFullYear()+1);return {date:target,days:Math.ceil((target-now)/86400000),elapsed:false}}
  const diff=Math.round((d-now)/86400000);return {date:d,days:Math.abs(diff),elapsed:diff<0};
 }
-function countdownCardData(x){const info=countdownInfo(x);if(!info)return null;let label;if(info.days===0)label='اليوم ❤️';else if(info.elapsed)label=`مرّ عليه ${info.days} يومًا`;else label=`بعد ${info.days} يومًا`;return {id:x.id,title:x.title,emoji:x.emoji,label,date:info.date}}
-function countdownDateLabel(x){const info=countdownInfo(x);return info?`${info.elapsed&&!x.annual?'مرّ الموعد في':'الموعد'} ${fmt(x.date)}${x.annual?' • يتكرر سنويًا':''}`:'تاريخ غير صالح'}
+function countdownSpanLabel(x,info){
+ if(!info)return '';
+ if(info.days===0)return 'اليوم ❤️';
+ const from=info.elapsed?x.date:today(),to=info.elapsed?today():dateKeyLocal(info.date),span=calendarSpan(from,to);
+ return span?(info.elapsed?`مرّ عليه ${span}`:`بعد ${span}`):'تاريخ غير صالح';
+}
+function countdownCardData(x){const info=countdownInfo(x);if(!info)return null;return {id:x.id,title:x.title,emoji:x.emoji,label:countdownSpanLabel(x,info),date:info.date}}
+function countdownDateLabel(x){const info=countdownInfo(x);if(!info)return 'تاريخ غير صالح';const relative=countdownSpanLabel(x,info),dateLabel=info.elapsed&&!x.annual?'كان في':'الموعد';return `${relative} • ${dateLabel} ${fmt(x.date)}${x.annual?' • يتكرر سنويًا':''}`}
 const BIRTHDAY_DOG_NEXT_KEY='OsRa_BirthdayDog_Next_v3';
 const BIRTHDAY_DOG_SCENES=['original','ensemble','party-hat','bops','roses'];
 function birthdayCelebrationDayKeys(){
@@ -1390,8 +1410,97 @@ function countdownCelebrateOff(id){const key=today();return String(state.setting
 function westernEasterDate(year){const a=year%19,b=Math.floor(year/100),c=year%100,d=Math.floor(b/4),e=b%4,f=Math.floor((b+8)/25),g=Math.floor((b-f+1)/3),h=(19*a+b-d-g+15)%30,i=Math.floor(c/4),k=c%4,l=(32+2*e+2*i-h-k)%7,m=Math.floor((a+11*h+22*l)/451),month=Math.floor((h+l-7*m+114)/31),day=((h+l-7*m+114)%31)+1;return new Date(year,month-1,day)}
 function orthodoxEasterDate(year){const a=year%4,b=year%7,c=year%19,d=(19*c+15)%30,e=(2*a+4*b-d+34)%7,month=Math.floor((d+e+114)/31),day=((d+e+114)%31)+1;const julian=new Date(year,month-1,day),offset=Math.floor(year/100)-Math.floor(year/400)-2;julian.setDate(julian.getDate()+offset);return julian}
 function dateKeyLocal(d){return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`}
-function occasionCountdownsToday(){const out=[];const todayKey=today(),year=Number(todayKey.slice(0,4));const easter=westernEasterDate(year),orthodoxEaster=orthodoxEasterDate(year),addDays=(d,n)=>{const x=new Date(d);x.setDate(x.getDate()+n);return x};const holyFamily=new Date(year,11,26);for(let i=0;i<7&&holyFamily.getDay()!==0;i++)holyFamily.setDate(holyFamily.getDate()+1);const built=[{id:'startDate',title:'بداية قصتنا',date:state.settings.startDate,emoji:'♥'},{id:'engagementDate',title:'الخطوبة',date:state.settings.engagementDate,emoji:'💍'},{id:'birthdayRania',title:'عيد ميلاد رانيا',date:state.settings.birthdayRania||'1996-10-07',emoji:'🎂'},{id:'egyptianValentine',title:'عيد الحب المصري',date:`${year}-11-04`,emoji:'❤️'},{id:'valentine',title:'عيد الحب العالمي',date:`${year}-02-14`,emoji:'💘'},{id:'mothersDayEgypt',title:'عيد الأم',date:`${year}-03-21`,emoji:'🌷'},{id:'christmasCatholic',title:'عيد الميلاد (25 ديسمبر)',date:`${year}-12-25`,emoji:'🎄'},{id:'christmasOrthodox',title:'عيد الميلاد القبطي',date:`${year}-01-07`,emoji:'🎄'},{id:'epiphanyCoptic',title:'عيد الغطاس',date:`${year}-01-19`,emoji:'💧'},{id:'palmSundayOrthodox',title:'أحد الشعانين القبطي',date:dateKeyLocal(addDays(orthodoxEaster,-7)),emoji:'🌿'},{id:'maundyThursdayOrthodox',title:'خميس العهد القبطي',date:dateKeyLocal(addDays(orthodoxEaster,-3)),emoji:'🕯️'},{id:'goodFridayOrthodox',title:'الجمعة العظيمة القبطية',date:dateKeyLocal(addDays(orthodoxEaster,-2)),emoji:'✝️'},{id:'easterOrthodox',title:'عيد القيامة القبطي',date:dateKeyLocal(orthodoxEaster),emoji:'✝️'},{id:'ascensionOrthodox',title:'عيد الصعود القبطي',date:dateKeyLocal(addDays(orthodoxEaster,39)),emoji:'☁️'},{id:'pentecostOrthodox',title:'عيد العنصرة القبطي',date:dateKeyLocal(addDays(orthodoxEaster,49)),emoji:'🔥'},{id:'palmSundayCatholic',title:'أحد الشعانين',date:dateKeyLocal(addDays(easter,-7)),emoji:'🌿'},{id:'maundyThursdayCatholic',title:'خميس العهد',date:dateKeyLocal(addDays(easter,-3)),emoji:'🕯️'},{id:'goodFridayCatholic',title:'الجمعة العظيمة',date:dateKeyLocal(addDays(easter,-2)),emoji:'✝️'},{id:'easterCatholic',title:'عيد القيامة المجيد',date:dateKeyLocal(easter),emoji:'✝️'},{id:'ascensionCatholic',title:'عيد الصعود',date:dateKeyLocal(addDays(easter,39)),emoji:'☁️'},{id:'pentecostCatholic',title:'عيد العنصرة',date:dateKeyLocal(addDays(easter,49)),emoji:'🔥'},{id:'holyFamilySunday',title:'عيد العائلة المقدسة',date:dateKeyLocal(holyFamily),emoji:'👨‍👩‍👧'}];for(const x of built){if(String(x.date||'').slice(5)===todayKey.slice(5))out.push({...x,annual:true,synthetic:true})}for(const x of state.settings.countdowns||[]){const info=countdownInfo(x);if(info&&info.days===0)out.push(x)}return out}
-function occasionGreeting(x){const messages={birthdayRania:'كل سنة ورانيا طيبة، يا رب تكون سنة مليانة فرح وراحة وذكريات حلوة.',mothersDayEgypt:'كل سنة وكل أم بخير؛ ربنا يملأ البيوت حنانًا وسلامًا.',christmasCatholic:'الميلاد المجيد: ليملأ نور المسيح قلوبنا وبيوتنا سلامًا ورجاءً.',christmasOrthodox:'عيد ميلاد مجيد؛ ليملأ نور المسيح بيوتنا سلامًا وفرحًا.',epiphanyCoptic:'عيد غطاس مبارك؛ لتتجدد في قلوبنا النعمة والرجاء.',palmSundayOrthodox:'أحد شعانين قبطي مبارك؛ أوشعنا في الأعالي.',maundyThursdayOrthodox:'خميس عهد قبطي مبارك؛ لنتذكر المحبة والخدمة والتواضع.',goodFridayOrthodox:'في الجمعة العظيمة نتأمل في محبة المسيح وتضحيته.',easterOrthodox:'المسيح قام… بالحقيقة قام. عيد قيامة قبطي مجيد.',ascensionOrthodox:'عيد صعود قبطي مبارك؛ ولتملأ السماء قلوبنا رجاءً.',pentecostOrthodox:'عيد عنصرة قبطي مبارك؛ ليجدد الروح القدس حياتنا.',palmSundayCatholic:'أحد شعانين مبارك؛ أوشعنا في الأعالي.',maundyThursdayCatholic:'خميس عهد مبارك؛ لنتذكر المحبة والخدمة والتواضع.',goodFridayCatholic:'في الجمعة العظيمة نتأمل في محبة المسيح وتضحيته.',easterCatholic:'المسيح قام… بالحقيقة قام. عيد قيامة مجيد.',ascensionCatholic:'عيد صعود مبارك؛ ولتملأ السماء قلوبنا رجاءً.',pentecostCatholic:'عيد عنصرة مبارك؛ ليجدد الروح القدس حياتنا.',holyFamilySunday:'عيد العائلة المقدسة؛ ربنا يبارك كل بيت بالمحبة والسلام.',egyptianValentine:'عيد حب مصري سعيد؛ خلي المحبة حاضرة في كل يوم.',valentine:'عيد حب سعيد؛ ربنا يديم المودة والرحمة.',engagementDate:'ذكرى خطوبة سعيدة؛ وكل يوم معًا بداية جميلة.',startDate:'ذكرى جميلة من حكايتنا؛ ولسه الحلو جاي.'};return messages[x?.id]||`كل سنة وأنتم بخير بمناسبة ${x?.title||'مناسبتنا الجميلة'}؛ يوم مليان محبة وسلام.`}
+function occasionCountdownsToday(){
+ const out=[],todayKey=today(),year=Number(todayKey.slice(0,4));
+ const easter=westernEasterDate(year),orthodoxEaster=orthodoxEasterDate(year);
+ const addDays=(date,n)=>{const x=new Date(date);x.setDate(x.getDate()+n);return x};
+ const isLeap=y=>(y%4===0&&(y%100!==0||y%400===0));
+ const fixed=(id,title,month,day,emoji)=>({id,title,date:`${year}-${String(month).padStart(2,'0')}-${String(day).padStart(2,'0')}`,emoji});
+ // Coptic dates move by one Gregorian day in the Coptic leap-year transition.
+ const copticJanFebShift=isLeap(year)?1:0;
+ const copticFixed=(id,title,month,day,emoji)=>({id,title,date:dateKeyLocal(new Date(year,month-1,day+(month<=2?copticJanFebShift:0))),emoji});
+ const copticNewYear=new Date(year,8,isLeap(year+1)?12:11);
+ const copticCrossAutumn=addDays(copticNewYear,16);
+ const holyFamily=new Date(year,11,26);for(let i=0;i<7&&holyFamily.getDay()!==0;i++)holyFamily.setDate(holyFamily.getDate()+1);
+ const adventStart=new Date(year,10,27);while(adventStart.getDay()!==0)adventStart.setDate(adventStart.getDate()+1);
+ const christKing=addDays(adventStart,-7);
+ const built=[
+  {id:'startDate',title:'بداية قصتنا',date:state.settings.startDate,emoji:'♥'},
+  {id:'engagementDate',title:'الخطوبة',date:state.settings.engagementDate,emoji:'💍'},
+  {id:'birthdayRania',title:'عيد ميلاد رانيا',date:state.settings.birthdayRania||'1996-10-07',emoji:'🎂'},
+  fixed('newYear','رأس السنة الميلادية',1,1,'🎆'),
+  fixed('maryMotherOfGodCatholic','عيد مريم والدة الإله (كاثوليكي)',1,1,'🕊️'),
+  fixed('epiphanyWestern','عيد الظهور الإلهي الغربي',1,6,'💧'),
+  fixed('christmasOrthodox','عيد الميلاد القبطي والشرقي (التقويم الشرقي القديم)',1,7,'🎄'),
+  copticFixed('circumcisionCoptic','عيد ختان الرب القبطي والشرقي',1,14,'✝️'),
+  copticFixed('epiphanyCoptic','عيد الغطاس القبطي والشرقي',1,19,'💧'),
+  copticFixed('weddingCanaCoptic','عرس قانا الجليل القبطي',1,21,'🍷'),
+  fixed('jan25','عيد الشرطة وذكرى ثورة 25 يناير',1,25,'🇪🇬'),
+  fixed('presentationCatholic','تقدمة الرب للهيكل (كاثوليكي)',2,2,'🕊️'),
+  copticFixed('presentationCoptic','دخول السيد المسيح الهيكل القبطي والشرقي',2,15,'🕊️'),
+  {id:'ashWednesdayCatholic',title:'أربعاء الرماد وبداية الصوم الكبير الغربي',date:dateKeyLocal(addDays(easter,-46)),emoji:'✝️'},
+  fixed('valentine','عيد الحب العالمي',2,14,'💘'),
+  fixed('saintJosephCatholic','عيد القديس يوسف (كاثوليكي)',3,19,'🌿'),
+  copticFixed('crossSpringCoptic','عيد الصليب القبطي (برمهات)',3,19,'✝️'),
+  fixed('mothersDayEgypt','عيد الأم في مصر',3,21,'🌷'),
+  fixed('annunciationCatholic','عيد البشارة (كاثوليكي)',3,25,'🕊️'),
+  fixed('annunciationCoptic','عيد البشارة القبطي والشرقي',4,7,'🕊️'),
+  {id:'palmSundayOrthodox',title:'أحد الشعانين القبطي والشرقي',date:dateKeyLocal(addDays(orthodoxEaster,-7)),emoji:'🌿'},
+  {id:'maundyThursdayOrthodox',title:'خميس العهد القبطي والشرقي',date:dateKeyLocal(addDays(orthodoxEaster,-3)),emoji:'🕯️'},
+  {id:'goodFridayOrthodox',title:'الجمعة العظيمة القبطية والشرقية',date:dateKeyLocal(addDays(orthodoxEaster,-2)),emoji:'✝️'},
+  {id:'easterOrthodox',title:'عيد القيامة القبطي والشرقي',date:dateKeyLocal(orthodoxEaster),emoji:'✝️'},
+  {id:'shamNessim',title:'شم النسيم',date:dateKeyLocal(addDays(orthodoxEaster,1)),emoji:'🌼'},
+  {id:'ascensionOrthodox',title:'عيد الصعود القبطي والشرقي',date:dateKeyLocal(addDays(orthodoxEaster,39)),emoji:'☁️'},
+  {id:'pentecostOrthodox',title:'عيد العنصرة القبطي والشرقي',date:dateKeyLocal(addDays(orthodoxEaster,49)),emoji:'🔥'},
+  fixed('sinaiLiberation','عيد تحرير سيناء',4,25,'🇪🇬'),
+  fixed('laborDay','عيد العمال',5,1,'🛠️'),
+  copticFixed('martyrdomSaintMarkCoptic','تذكار استشهاد القديس مارمرقس',5,8,'✝️'),
+  copticFixed('entryEgyptCoptic','دخول السيد المسيح أرض مصر',6,1,'🇪🇬'),
+  {id:'palmSundayCatholic',title:'أحد الشعانين الكاثوليكي والغربي',date:dateKeyLocal(addDays(easter,-7)),emoji:'🌿'},
+  {id:'maundyThursdayCatholic',title:'خميس العهد الكاثوليكي والغربي',date:dateKeyLocal(addDays(easter,-3)),emoji:'🕯️'},
+  {id:'goodFridayCatholic',title:'الجمعة العظيمة الكاثوليكية والغربية',date:dateKeyLocal(addDays(easter,-2)),emoji:'✝️'},
+  {id:'easterCatholic',title:'عيد القيامة الكاثوليكي والغربي',date:dateKeyLocal(easter),emoji:'✝️'},
+  {id:'divineMercySundayCatholic',title:'الأحد الإلهي للرحمة (كاثوليكي)',date:dateKeyLocal(addDays(easter,7)),emoji:'❤️'},
+  {id:'ascensionCatholic',title:'عيد الصعود الكاثوليكي والغربي',date:dateKeyLocal(addDays(easter,39)),emoji:'☁️'},
+  {id:'pentecostCatholic',title:'عيد العنصرة الكاثوليكي والغربي',date:dateKeyLocal(addDays(easter,49)),emoji:'🔥'},
+  {id:'trinitySundayCatholic',title:'عيد الثالوث الأقدس (كاثوليكي)',date:dateKeyLocal(addDays(easter,56)),emoji:'✝️'},
+  {id:'corpusChristiCatholic',title:'عيد جسد ودم المسيح (كاثوليكي)',date:dateKeyLocal(addDays(easter,60)),emoji:'🍞'},
+  {id:'sacredHeartCatholic',title:'عيد قلب يسوع الأقدس',date:dateKeyLocal(addDays(easter,68)),emoji:'❤️'},
+  fixed('peterPaulCatholic','عيد القديسين بطرس وبولس (كاثوليكي)',6,29,'✝️'),
+  fixed('june30','ذكرى ثورة 30 يونيو',6,30,'🇪🇬'),
+  copticFixed('apostlesCoptic','عيد الرسل القبطي',7,12,'✝️'),
+  fixed('july23','ذكرى ثورة 23 يوليو',7,23,'🇪🇬'),
+  fixed('assumptionCatholic','عيد انتقال السيدة العذراء (كاثوليكي)',8,15,'🕊️'),
+  copticFixed('transfigurationCoptic','عيد التجلي القبطي والشرقي',8,19,'✨'),
+  copticFixed('dormitionCoptic','عيد صعود/انتقال جسد السيدة العذراء (قبطي)',8,22,'🕊️'),
+  {id:'nayrouzCoptic',title:'عيد النيروز ورأس السنة القبطية',date:dateKeyLocal(copticNewYear),emoji:'🌿'},
+  {id:'crossAutumnCoptic',title:'عيد الصليب القبطي والشرقي (تذكار تكريس الصليب)',date:dateKeyLocal(copticCrossAutumn),emoji:'✝️'},
+  fixed('oct6','عيد القوات المسلحة وذكرى نصر أكتوبر',10,6,'🇪🇬'),
+  fixed('allSaintsCatholic','عيد جميع القديسين (كاثوليكي)',11,1,'✝️'),
+  fixed('allSoulsCatholic','تذكار جميع المؤمنين الراقدين (كاثوليكي)',11,2,'🕯️'),
+  fixed('egyptianValentine','عيد الحب المصري',11,4,'❤️'),
+  {id:'christKingCatholic',title:'عيد المسيح الملك (كاثوليكي)',date:dateKeyLocal(christKing),emoji:'👑'},
+  fixed('immaculateConceptionCatholic','عيد الحبل بلا دنس (كاثوليكي)',12,8,'🕊️'),
+  {id:'holyFamilySunday',title:'عيد العائلة المقدسة',date:dateKeyLocal(holyFamily),emoji:'👨‍👩‍👧'},
+  fixed('christmasCatholic','عيد الميلاد الغربي والكاثوليكي والشرقي الجديد التقويم',12,25,'🎄')
+ ];
+ const easternFixed=[
+  {id:'circumcisionEasternOrthodox',title:'ختان الرب (التقويم الشرقي القديم)',date:`${year}-01-14`,emoji:'✝️',copticId:'circumcisionCoptic'},
+  {id:'epiphanyEasternOrthodox',title:'الظهور الإلهي (التقويم الشرقي القديم)',date:`${year}-01-19`,emoji:'💧',copticId:'epiphanyCoptic'},
+  {id:'presentationEasternOrthodox',title:'دخول الرب الهيكل (التقويم الشرقي القديم)',date:`${year}-02-15`,emoji:'🕊️',copticId:'presentationCoptic'},
+  {id:'annunciationEasternOrthodox',title:'البشارة (التقويم الشرقي القديم)',date:`${year}-04-07`,emoji:'🕊️',copticId:'annunciationCoptic'},
+  {id:'transfigurationEasternOrthodox',title:'التجلي (التقويم الشرقي القديم)',date:`${year}-08-19`,emoji:'✨',copticId:'transfigurationCoptic'},
+  {id:'dormitionEasternOrthodox',title:'رقاد السيدة العذراء (التقويم الشرقي القديم)',date:`${year}-08-28`,emoji:'🕊️'},
+  {id:'nativityTheotokosEasternOrthodox',title:'ميلاد والدة الإله (التقويم الشرقي القديم)',date:`${year}-09-21`,emoji:'🕊️'},
+  {id:'exaltationCrossEasternOrthodox',title:'رفع الصليب (التقويم الشرقي القديم)',date:`${year}-09-27`,emoji:'✝️',copticId:'crossAutumnCoptic'},
+  {id:'entranceTheotokosEasternOrthodox',title:'دخول والدة الإله الهيكل (التقويم الشرقي القديم)',date:`${year}-12-04`,emoji:'🕊️'}
+ ];
+ for(const x of easternFixed){const coptic=built.find(item=>item.id===x.copticId);if(!coptic||coptic.date!==x.date)built.push(x)}
+ for(const x of built){if(String(x.date||'').slice(5)===todayKey.slice(5))out.push({...x,annual:true,synthetic:true})}
+ for(const x of state.settings.countdowns||[]){const info=countdownInfo(x);if(info&&info.days===0)out.push(x)}
+ return out;
+}
+function occasionGreeting(x){const messages={birthdayRania:'كل سنة ورانيا طيبة، يا رب تكون سنة مليانة فرح وراحة وذكريات حلوة.',mothersDayEgypt:'كل سنة وكل أم بخير؛ ربنا يملأ البيوت حنانًا وسلامًا.',christmasCatholic:'الميلاد المجيد: ليملأ نور المسيح قلوبنا وبيوتنا سلامًا ورجاءً.',christmasOrthodox:'عيد ميلاد مجيد؛ ليملأ نور المسيح بيوتنا سلامًا وفرحًا.',epiphanyCoptic:'عيد غطاس مبارك؛ لتتجدد في قلوبنا النعمة والرجاء.',palmSundayOrthodox:'أحد شعانين قبطي مبارك؛ أوشعنا في الأعالي.',maundyThursdayOrthodox:'خميس عهد قبطي مبارك؛ لنتذكر المحبة والخدمة والتواضع.',goodFridayOrthodox:'في الجمعة العظيمة نتأمل في محبة المسيح وتضحيته.',easterOrthodox:'المسيح قام… بالحقيقة قام. عيد قيامة قبطي مجيد.',ascensionOrthodox:'عيد صعود قبطي مبارك؛ ولتملأ السماء قلوبنا رجاءً.',pentecostOrthodox:'عيد عنصرة قبطي مبارك؛ ليجدد الروح القدس حياتنا.',palmSundayCatholic:'أحد شعانين مبارك؛ أوشعنا في الأعالي.',maundyThursdayCatholic:'خميس عهد مبارك؛ لنتذكر المحبة والخدمة والتواضع.',goodFridayCatholic:'في الجمعة العظيمة نتأمل في محبة المسيح وتضحيته.',easterCatholic:'المسيح قام… بالحقيقة قام. عيد قيامة مجيد.',ascensionCatholic:'عيد صعود مبارك؛ ولتملأ السماء قلوبنا رجاءً.',pentecostCatholic:'عيد عنصرة مبارك؛ ليجدد الروح القدس حياتنا.',holyFamilySunday:'عيد العائلة المقدسة؛ ربنا يبارك كل بيت بالمحبة والسلام.',egyptianValentine:'عيد حب مصري سعيد؛ خلي المحبة حاضرة في كل يوم.',valentine:'عيد حب سعيد؛ ربنا يديم المودة والرحمة.',engagementDate:'ذكرى خطوبة سعيدة؛ وكل يوم معًا بداية جميلة.',startDate:'ذكرى جميلة من حكايتنا؛ ولسه الحلو جاي.',newYear:'سنة ميلادية جديدة مليانة سلام ورجاء وبدايات طيبة.',maryMotherOfGodCatholic:'عيد مريم والدة الإله؛ سلام وبركة مع بداية السنة.',epiphanyWestern:'عيد ظهور إلهي مبارك؛ نور ورجاء وتجدد.',circumcisionCoptic:'عيد ختان السيد المسيح؛ بركة وسلام.',weddingCanaCoptic:'عيد عرس قانا الجليل؛ لتملأ المحبة بيوتنا.',jan25:'تحية لكل من يحمي الوطن؛ وكل عام ومصر بخير.',presentationCatholic:'عيد تقدمة الرب للهيكل؛ سلام ونور.',presentationCoptic:'عيد دخول السيد المسيح الهيكل؛ بركة ورجاء.',ashWednesdayCatholic:'بداية الصوم الكبير؛ زمن صلاة ومراجعة وتجدد.',saintJosephCatholic:'عيد القديس يوسف؛ قدوة في الأمانة والمحبة.',crossSpringCoptic:'تذكار الصليب المقدس؛ قوة ورجاء.',annunciationCatholic:'عيد البشارة؛ لترافقنا طاعة مريم ورجاؤها.',annunciationCoptic:'عيد بشارة قبطي مبارك؛ سلام ونعمة.',shamNessim:'شم نسيم سعيد؛ ربيع وفرح ولمّة جميلة.',sinaiLiberation:'عيد تحرير سيناء؛ تحية وتقدير لكل من خدم الوطن.',laborDay:'كل التقدير لكل يد تعمل وتبني؛ عيد عمال سعيد.',martyrdomSaintMarkCoptic:'تذكار القديس مارمرقس؛ بركة وشهادة ومحبة.',entryEgyptCoptic:'عيد دخول السيد المسيح أرض مصر؛ بركة لمصر وأهلها.',divineMercySundayCatholic:'الأحد الإلهي للرحمة؛ لتفيض الرحمة والسلام على الجميع.',trinitySundayCatholic:'عيد الثالوث الأقدس؛ مجد للآب والابن والروح القدس.',corpusChristiCatholic:'عيد جسد ودم المسيح؛ سر المحبة والحضور.',sacredHeartCatholic:'عيد قلب يسوع الأقدس؛ قلب مملوء رحمة ومحبة.',peterPaulCatholic:'عيد القديسين بطرس وبولس؛ ثبات وشهادة وإيمان.',june30:'ذكرى 30 يونيو؛ نتمنى لمصر السلام والاستقرار.',apostlesCoptic:'عيد الرسل القبطي؛ كل عام والكنيسة بخير.',july23:'ذكرى 23 يوليو؛ كل الأمنيات بالخير والسلام لمصر.',assumptionCatholic:'عيد انتقال السيدة العذراء؛ شفاعة وسلام.',transfigurationCoptic:'عيد التجلي القبطي؛ لينر المسيح قلوبنا.',dormitionCoptic:'عيد السيدة العذراء؛ شفاعة وبركة وسلام.',nayrouzCoptic:'كل سنة والكنيسة القبطية بخير بمناسبة عيد النيروز.',crossAutumnCoptic:'عيد الصليب القبطي؛ قوة ورجاء ومحبة.',oct6:'تحية وتقدير للقوات المسلحة المصرية في ذكرى نصر أكتوبر.',allSaintsCatholic:'عيد جميع القديسين؛ لنتعلم من سيرتهم طريق المحبة.',allSoulsCatholic:'تذكار جميع المؤمنين الراقدين؛ سلام لنفوس أحبائنا.',christKingCatholic:'عيد المسيح الملك؛ ليملك السلام والمحبة في قلوبنا.',immaculateConceptionCatholic:'عيد الحبل بلا دنس؛ سلام وبركة.',circumcisionEasternOrthodox:'عيد ختان الرب بحسب التقويم الشرقي القديم؛ بركة وسلام.',epiphanyEasternOrthodox:'عيد الظهور الإلهي بحسب التقويم الشرقي القديم؛ نور وتجدد.',presentationEasternOrthodox:'عيد دخول الرب الهيكل بحسب التقويم الشرقي القديم؛ سلام ونور.',annunciationEasternOrthodox:'عيد البشارة بحسب التقويم الشرقي القديم؛ رجاء وطاعة.',transfigurationEasternOrthodox:'عيد التجلي بحسب التقويم الشرقي القديم؛ لينر المسيح القلوب.',dormitionEasternOrthodox:'عيد رقاد السيدة العذراء بحسب التقويم الشرقي القديم؛ شفاعة وسلام.',nativityTheotokosEasternOrthodox:'عيد ميلاد والدة الإله بحسب التقويم الشرقي القديم؛ فرح وبركة.',exaltationCrossEasternOrthodox:'عيد رفع الصليب بحسب التقويم الشرقي القديم؛ قوة ورجاء.',entranceTheotokosEasternOrthodox:'عيد دخول والدة الإله الهيكل بحسب التقويم الشرقي القديم؛ سلام وبركة.'};return messages[x?.id]||`كل سنة وأنتم بخير بمناسبة ${x?.title||'مناسبتنا الجميلة'}؛ يوم مليان محبة وسلام.`}
 function occasionTodayBanner(){const items=occasionCountdownsToday().filter(x=>!countdownCelebrateOff(x.id));if(!items.length)return '';return `<aside class="occasion-all-day-banner" role="status" aria-live="polite" style="margin:10px auto 14px;width:min(760px,calc(100% - 24px));padding:12px 15px;border:1px solid rgba(211,139,157,.45);border-radius:16px;background:linear-gradient(110deg,rgba(255,239,244,.96),rgba(255,250,242,.96));color:#633b4a;box-shadow:0 4px 18px rgba(80,30,50,.08);"><b style="display:block;margin-bottom:6px">${items.map(x=>`${esc(x.emoji||'♥')} ${esc(x.title||'مناسبة اليوم')}`).join(' • ')}</b>${items.map(x=>`<div style="font-size:.92em;line-height:1.6">${esc(occasionGreeting(x))}</div>`).join('')}</aside>`}
 async function toggleCountdownCelebrate(id){state.settings.countdownCelebrateOffOnDate=state.settings.countdownCelebrateOffOnDate||{};if(countdownCelebrateOff(id))delete state.settings.countdownCelebrateOffOnDate[id];else state.settings.countdownCelebrateOffOnDate[id]=today();await save();removeOccasionCelebration();renderNoAnim();if(!countdownCelebrateOff(id)&&occasionCountdownsToday().some(x=>x.id===id))setTimeout(()=>runOccasionCelebrationForId(id),120)}
 function countdownsPanel(){const xs=state.settings.countdowns||[];return `<div class="card"><h3>⏳ عدادات ومواعيد مستقلة</h3><p class="meta">ميزة اختيارية تمامًا. لا علاقة لها بقائمة الأحلام. أضف موعدًا عند الحاجة واختر بنفسك هل يظهر في الرئيسية أم يظل داخل الإعدادات فقط.</p><div class="cards">${xs.length?xs.map(x=>{const info=countdownInfo(x);const todayNow=!!info&&info.days===0;return `<div class="card"><div class="memory-body"><b>${esc(x.emoji)} ${esc(x.title)}</b><div class="meta">${esc(countdownDateLabel(x))} • ${x.showHome?'يظهر في الرئيسية':'مخفي من الرئيسية'}</div></div><div class="actions">${todayNow?`<button class="btn small occasion-celebrate-btn" data-action="toggleCountdownCelebrate" data-id="${x.id}" title="هذا الزر يوقف الاحتفال لباقي اليوم فقط">${countdownCelebrateLabel(x)}</button>`:''}<button class="btn small" data-action="editCountdown" data-id="${x.id}">✎ تعديل</button><button class="btn small danger" data-action="deleteCountdown" data-id="${x.id}">حذف</button></div></div>`}).join(''):`<div class="empty">لا توجد عدادات مضافة. كل شيء يبقى كما هو دونها.</div>`}</div><button class="btn primary" data-action="countdown">＋ إضافة عداد / موعد</button></div>`}
@@ -2147,7 +2256,7 @@ async function manualLinkAlbumFromFolder(memoryId,photoId=null,origin='album'){
   if(!(await ensureSourcePermission(tempSource,true))){manualLinkSession.history.push({albumId:m.id,albumTitle:m.title||m.album||'ألبوم',sourceId:tempSource.id,sourceName:sourceLabel(tempSource),folderPath:relPath,filesScanned:0,matched:0,missingBefore:missingBefore.length,rejected:true,error:'لم يُمنح إذن قراءة المصدر.',createdAt:Date.now()});refreshLinkReportAfterManual();toast('لم يُمنح إذن قراءة المصدر. اختر مصدرًا آخر.');return}
   manualLinkSession.running=true;const statusId='manualLinkStatus';modal(`<h2>🔗 التحقق من مصدر «${esc(m.title||'الألبوم')}»</h2><p id="${statusId}">جارٍ فحص المجلد وكل ما بداخله…</p><p class="meta">لن يُحفظ المصدر ضمن ربط الألبوم إلا إذا تم التحقق من صورة واحدة على الأقل.</p><div class="actions"><button class="btn danger" data-action="cancelManualLink">إلغاء</button></div>`);
   const status=$('#'+statusId),wanted=missingBefore.map(p=>({photo:p,album:m,folderPath:''}));const fb=await buildRecursiveNameIndex(chosen,'',wanted,info=>{if(status)status.textContent=`فحص ${info.filesSeen||0} ملفًا… وجد ${info.candidates||0} مرشحًا`});manualLinkSession.running=false;if(manualLinkSession?.cancelled){manualLinkSession.cancelled=false;return}
-  const staged=[];for(const p of missingBefore){const row=folderCandidate({photo:p},fb);if(!row)continue;try{const file=await row.entry.getFile();const identity=await verifyExactPhotoCandidate(p,file);if(!identity.matched)continue;const actualRel=relPath?normalizeFolderRelPath(relPath+'/'+row.relPath):normalizeFolderRelPath(row.relPath);staged.push({p,row,file,identity,actualRel})}catch{}}
+  const staged=[];for(const p of missingBefore){const row=folderCandidate({photo:p},fb);if(!row)continue;try{const file=await row.entry.getFile();const identity=row.__osraIdentity||await verifyExactPhotoCandidate(p,file);if(!identity.matched)continue;const actualRel=relPath?normalizeFolderRelPath(relPath+'/'+row.relPath):normalizeFolderRelPath(row.relPath);staged.push({p,row,file,identity,actualRel})}catch{}}
   if(!staged.length){manualLinkSession.history.push({albumId:m.id,albumTitle:m.title||m.album||'ألبوم',sourceId:tempSource.id,sourceName:sourceLabel(tempSource),folderPath:relPath,filesScanned:fb.filesSeen||0,matched:0,missingBefore:missingBefore.length,rejected:true,createdAt:Date.now()});refreshLinkReportAfterManual();modal(`<h2>❌ اختيار غير مناسب</h2><p>لم يتم العثور على أي صورة مطابقة للصور المتبقية في الألبوم داخل المصدر المختار.</p><p class="meta">لم يتم ربط الألبوم بهذا المصدر ولم يتم اعتماد أي رابط. اختر مصدرًا آخر أو جرّب البحث البصري.</p><div class="actions"><button class="btn primary" data-action="retryManualLink" data-id="${esc(m.id)}" data-photo-id="${esc(photoId||'')}" data-origin="${esc(origin)}">📁 اختيار مصدر آخر</button>${origin==='report'?`<button class="btn" data-action="startVisualFallback" data-id="${esc(m.id)}">🔍 تجربة البحث البصري</button>`:''}<button class="btn" data-action="closeModal">إغلاق</button></div>`);return}
   if(!source){sources.push(tempSource);source=tempSource}
   let linked=0;const parents=new Set();for(const x of staged){const had=photoLocations(x.p).some(l=>String(l.sourceId)===String(source.id)&&String(l.relPath)===String(x.actualRel));markPhotoLinkVerified(x.p,source.id,x.actualRel);const link=photoLocations(x.p).find(l=>String(l.sourceId)===String(source.id)&&String(l.relPath)===String(x.actualRel));if(link){link.name=x.file.name;link.size=Number(x.file.size)||0;link.lastModified=Number(x.file.lastModified)||0;link.mimeType=x.file.type||link.mimeType||'';link.contentKey=x.identity?.key||link.contentKey||'';link.fingerprint=x.identity?.fingerprint||link.fingerprint||'';link.verified=true;link.verifiedAt=Date.now()}await savePhoto(x.p);photos.set(x.p.id,x.p);if(!had)linked++;const parts=x.actualRel.split('/').filter(Boolean);parents.add(normalizeFolderRelPath(parts.slice(0,-1).join('/')))}
@@ -2203,7 +2312,7 @@ async function quickLinkFromSource(memoryId,sourceId,photoId=null,origin='album'
  manualLinkSession=manualLinkSession||{cancelled:false,history:[]};manualLinkSession.cancelled=false;manualLinkSession.running=true;const statusId='quickLinkStatus';modal(`<h2>⚡ التحقق من «${esc(sourceLabel(source))}»</h2><p id="${statusId}">جارٍ البحث عن ${targets.length} صورة في الألبوم الثابت «${esc(m.title||'ألبوم')}»…</p><div class="actions"><button class="btn danger" data-action="cancelManualLink">إلغاء البحث</button></div>`);const status=$('#'+statusId);
  try{
   const index=await buildRecursiveNameIndex(source.handle,'',targets.map(photo=>({photo,album:m,folderPath:''})),info=>{if(status)status.textContent=`فحص ${info.filesSeen||0} ملفًا في «${esc(sourceLabel(source))}»… ${info.candidates||0} مرشحًا`});manualLinkSession.running=false;if(manualLinkSession.cancelled){manualLinkSession.cancelled=false;return}
-  const staged=[];for(const p of targets){const row=folderCandidate({photo:p},index);if(!row)continue;try{const f=await row.entry.getFile();const identity=await verifyExactPhotoCandidate(p,f);if(!identity.matched)continue;const rel=normalizeFolderRelPath(row.relPath);staged.push({p,row,f,identity,rel})}catch{}}
+  const staged=[];for(const p of targets){const row=folderCandidate({photo:p},index);if(!row)continue;try{const f=await row.entry.getFile();const identity=row.__osraIdentity||await verifyExactPhotoCandidate(p,f);if(!identity.matched)continue;const rel=normalizeFolderRelPath(row.relPath);staged.push({p,row,f,identity,rel})}catch{}}
   if(!staged.length){manualLinkSession.history.push({albumId:m.id,albumTitle:m.title||m.album||'ألبوم',sourceId:source.id,sourceName:sourceLabel(source),filesScanned:index.filesSeen||0,matched:0,missingBefore:targets.length,rejected:true,createdAt:Date.now()});refreshLinkReportAfterManual();modal(`<h2>❌ لم تحدث مطابقة</h2><p>فُحص المصدر «${esc(sourceLabel(source))}» ولم يُعثر على أصل مطابق للصور المحددة.</p><p class="meta">لم يتم ربط الألبوم بهذا المصدر ولم يتم حفظه كرابط ناجح. جرّب مصدرًا آخر أو البحث البصري.</p><div class="actions"><button class="btn primary" data-action="retryManualLink" data-id="${esc(m.id)}" data-photo-id="${esc(photoId||'')}" data-origin="${esc(origin)}">↻ اختيار مصدر آخر</button><button class="btn" data-action="startVisualFallback" data-id="${esc(m.id)}">🔍 البحث البصري</button><button class="btn" data-action="closeModal">إغلاق</button></div>`);return}
   let linked=0;const parents=new Set();for(const x of staged){const had=photoLocations(x.p).some(l=>String(l.sourceId)===String(source.id)&&String(l.relPath)===String(x.rel));markPhotoLinkVerified(x.p,source.id,x.rel);const link=photoLocations(x.p).find(l=>String(l.sourceId)===String(source.id)&&String(l.relPath)===String(x.rel));if(link){link.name=x.f.name;link.size=Number(x.f.size)||0;link.lastModified=Number(x.f.lastModified)||0;link.mimeType=x.f.type||link.mimeType||'';link.contentKey=x.identity?.key||link.contentKey||'';link.fingerprint=x.identity?.fingerprint||link.fingerprint||'';link.verified=true;link.verifiedAt=Date.now()}await savePhoto(x.p);photos.set(x.p.id,x.p);if(!had)linked++;const parts=x.rel.split('/').filter(Boolean);parents.add(normalizeFolderRelPath(parts.slice(0,-1).join('/')))}
   manualLinkSession.history.push({albumId:m.id,albumTitle:m.title||m.album||'ألبوم',sourceName:sourceLabel(source),folderPath:parents.size===1?[...parents][0]:'',filesScanned:index.filesSeen||0,matched:linked,missingBefore:targets.length,createdAt:Date.now()});if(parents.size===1)addAlbumLinkFolder(m,source.id,[...parents][0],!normalizeAlbumLinkFolders(m).length);m.userEdited=true;normalizeState();await persistSources();await save();refreshLinkReportAfterManual();closeModal();toast(`✅ تم التحقق وربط ${linked} صورة من «${sourceLabel(source)}».${remainingPhotoIdsForAlbum(m).length?` يتبقى ${remainingPhotoIdsForAlbum(m).length} صورة.`:' اكتمل الألبوم.'}`);renderNoAnim();if(origin==='report'){if(lastLinkReport)linkReportModal(lastLinkReport);else showAlbumLinkFinalReport(m.id)}else if(remainingPhotoIdsForAlbum(m).length)showManualLinkNext(m.id);else showAlbumLinkFinalReport(m.id);
@@ -2698,7 +2807,7 @@ async function linkSourceBatchAutoAlbums(){
    const row=sourceBatchCandidate(rec.photo,indexed);if(!row)continue;
    try{
     const file=await row.entry.getFile();row.size=file.size;row.lastModified=file.lastModified;row.mimeType=file.type||'';
-    const identity=await verifyExactPhotoCandidate(rec.photo,file);
+    const identity=row.__osraIdentity||await verifyExactPhotoCandidate(rec.photo,file);
     if(!identity.matched)continue;
     staged.push({photoId:rec.photo.id,albumIds:[...rec.albumIds],rowId:row.rowId,relPath:normalizeFolderRelPath([baseRel,row.relPath].filter(Boolean).join('/')),size:file.size,lastModified:file.lastModified,mimeType:file.type||'',key:identity.key||'',fingerprint:identity.fingerprint||''});
     matchedRelPaths.add(row.rowId);
@@ -2793,7 +2902,7 @@ async function linkSourceAutoAlbum(focusPhotoId=null,sourceId=null){
   const status=$('#autoSourceLinkStatus');let index;
   try{index=await buildRecursiveNameIndex(chosen,'',wanted,info=>{if(status)status.textContent=`فحص ${info.filesSeen||0} ملفًا… وُجد ${info.candidates||0} اسمًا مرشحًا.`})}finally{manualLinkSession.running=false}
   if(manualLinkSession.cancelled){manualLinkSession.cancelled=false;pendingAutoSourceAlbum=null;closeModal();toast('تم إلغاء فحص المصدر دون حفظ ارتباط.');return}
-  const staged=[];for(const p of byId.values()){const row=folderCandidate({photo:p},index);if(!row)continue;try{const file=await row.entry.getFile(),identity=await verifyExactPhotoCandidate(p,file);if(identity.matched)staged.push({p,row,file,identity,rel:normalizeFolderRelPath([baseRel,row.relPath].filter(Boolean).join('/'))})}catch{}}
+  const staged=[];for(const p of byId.values()){const row=folderCandidate({photo:p},index);if(!row)continue;try{const file=await row.entry.getFile(),identity=row.__osraIdentity||await verifyExactPhotoCandidate(p,file);if(identity.matched)staged.push({p,row,file,identity,rel:normalizeFolderRelPath([baseRel,row.relPath].filter(Boolean).join('/'))})}catch{}}
   if(!staged.length){pendingAutoSourceAlbum=null;closeModal();modal(`<h2>❌ المصدر لا يطابق الصور الناقصة</h2><p>تم فحص «${esc(chosen.name||'المصدر')}» ولم نتحقق من أي صورة مطابقة. لم يُحفظ المصدر ولم يتغير أي رابط.</p><div class="actions"><button class="btn primary" data-action="linkSourceAutoAlbum">اختيار مصدر آخر</button><button class="btn" data-action="closeModal">إغلاق</button></div>`);return}
   const stagedIds=new Set(staged.map(x=>x.p.id));const scored=albums.map(({m,targets})=>{const matches=[...new Set(targets)].filter(pid=>stagedIds.has(pid));return {m,targets:matches.length,missingBefore:targets.length,matchedIds:matches}}).filter(x=>x.targets>0).sort((a,b)=>(b.targets/Math.max(1,b.missingBefore))-(a.targets/Math.max(1,a.missingBefore))||b.targets-a.targets);
   if(!scored.length){pendingAutoSourceAlbum=null;closeModal();toast('لم نجد تطابقًا مرتبطًا بألبوم ظاهر؛ لم يُحفظ المصدر.');return}
@@ -3120,7 +3229,7 @@ async function restoreAllPhotoLinks(){
     const photo=targets[i];
     const candidates=completeIndexCandidates(photo,index);let hits=[];
     for(const row of candidates){
-     try{const file=await row.entry.getFile(),identity=await verifyExactPhotoCandidate(photo,file);if(identity.matched)hits.push({row,file,identity})}catch{}
+     try{const file=await row.entry.getFile(),identity=row.__osraIdentity||await verifyExactPhotoCandidate(photo,file);if(identity.matched)hits.push({row,file,identity})}catch{}
     }
     if(hits.length){
      for(const hit of hits){const had=photoLocations(photo).some(l=>String(l.sourceId)===String(source.id)&&String(l.relPath)===String(hit.row.relPath));persistVerifiedPhotoLink(photo,source,hit.row.relPath,hit.file,hit.identity);if(had)sourceVerified++;else sourceLinked++;}

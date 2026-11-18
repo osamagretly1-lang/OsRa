@@ -1,6 +1,6 @@
-const BUILD='osra122-20261112-r7-full-merge';
+const BUILD='osra122-20261118-r113-calendar-link-safety';
 const CACHE=`OsRa-v122-${BUILD}`;
-const APP=['./','./index.html','./style.css?v=osra122-20261112-r7-full-merge','./app.js?v=osra122-20261112-r7-full-merge','./link-fix.js?v=osra122-20261111-r103-clean-restore-fast-index','./manifest.json','./manifest-highres.json','./icon.svg','./icon-192.png','./icon-512.png','./assets/osra-brand-highres.png','./assets/osra-brand-icon-192.png','./assets/osra-brand-icon-512.png',
+const APP=['./','./index.html','./style.css?v=osra122-20261112-r7-full-merge','./app.js?v=osra122-20261118-r113-calendar-link-safety','./link-fix.js?v=osra122-20261118-r113-name-fingerprint-visual-stages','./manifest.json','./manifest-highres.json','./icon.svg','./icon-192.png','./icon-512.png','./assets/osra-brand-highres.png','./assets/osra-brand-icon-192.png','./assets/osra-brand-icon-512.png',
  './assets/osama-3d.png',
  './assets/rania-3d.png',
  './assets/mascots/dog.png',

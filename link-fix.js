@@ -3,7 +3,7 @@
    It never creates a photo, album, memory, or thumbnail. */
 (function installOsRaLinkRepairR99(){
   'use strict';
-  const BUILD = 'osra122-20261110-r99-link-engine-repair';
+  const BUILD = 'osra122-20261118-r113-name-fingerprint-visual-stages';
   if (window.__osraLinkRepairBuild === BUILD) return;
 
   const originalNormalizePhotoLinks = window.normalizePhotoLinks;
@@ -114,67 +114,49 @@
    * When a saved hash conflicts with otherwise matching metadata, the file is
    * flagged for visual/manual review instead of being silently auto-linked.
    */
-  window.verifyExactPhotoCandidate = async function verifyExactPhotoCandidateR99(photo, file){
+  window.verifyExactPhotoCandidate = async function verifyExactPhotoCandidateR100(photo, file){
     if (!photo || !imageFile(file)) return {matched:false,method:'none'};
-    let photoLinks = [];
-    try { photoLinks = window.photoLocations(photo) || []; } catch (_) {}
-    const keys = [...new Set([photo.contentKey, ...photoLinks.map(link=>link && link.contentKey)]
-      .filter(value=>validSavedKey(value,file)))];
-    const fingerprints = [...new Set([photo.fingerprint, ...photoLinks.map(link=>link && link.fingerprint)]
-      .filter(value=>validSavedFingerprint(value,file)))];
-    const actualKey = await safeCall(window.contentKey, file) || '';
-    const actualFingerprint = await safeCall(window.fingerprint, file) || '';
-    let legacy = {contentKey:'',fingerprint:''};
-    if ((keys.length && !keys.includes(actualKey)) || (fingerprints.length && !fingerprints.includes(actualFingerprint))) {
-      legacy = await legacyLinkHashes(file);
-    }
-    const keyValue = validSavedKey(actualKey,file) ? actualKey : '';
-    const fingerprintValue = validSavedFingerprint(actualFingerprint,file) ? actualFingerprint : '';
-    if (keyValue && keys.includes(keyValue)) {
-      return {matched:true,key:keyValue,fingerprint:fingerprintValue,method:'content-key',matchedValue:keyValue};
-    }
-    if (legacy.contentKey && keys.includes(legacy.contentKey)) {
-      return {matched:true,key:keyValue || legacy.contentKey,fingerprint:fingerprintValue,method:'legacy-content-key',matchedValue:legacy.contentKey};
-    }
-    if (fingerprintValue && fingerprints.includes(fingerprintValue)) {
-      return {matched:true,key:keyValue,fingerprint:fingerprintValue,method:'fingerprint',matchedValue:fingerprintValue};
-    }
-    if (legacy.fingerprint && fingerprints.includes(legacy.fingerprint)) {
-      return {matched:true,key:keyValue || legacy.contentKey,fingerprint:fingerprintValue || legacy.fingerprint,method:'legacy-fingerprint',matchedValue:legacy.fingerprint};
-    }
-
-    const normalizeName = value => {
-      try { return window.normalizeFileName(String(value || '')); }
-      catch (_) { return String(value || '').trim().toLocaleLowerCase(); }
-    };
-    const normalizeStem = value => {
-      try { return window.normalizeFileStem(String(value || '')); }
-      catch (_) { return normalizeName(value).replace(/\.[^.\/]+$/, ''); }
-    };
-    const expected = [
-      {name:photo.name,size:photo.size,lastModified:photo.lastModified},
-      ...photoLinks.map(link=>({name:link && link.name,size:link && link.size,lastModified:link && link.lastModified}))
-    ];
-    const actualName = String(file.name || '');
-    const actualNormalized = normalizeName(actualName);
-    const actualStem = normalizeStem(actualName);
-    const metadataMatches = expected.some(spec=>{
-      const expectedSize = number(spec.size), expectedTime = number(spec.lastModified);
-      const exactName = !!actualNormalized && normalizeName(spec.name) === actualNormalized;
-      const sameStem = !!actualStem && normalizeStem(spec.name) === actualStem;
-      return (exactName || sameStem) && expectedSize > 0 && expectedSize === number(file.size) &&
-        expectedTime > 0 && expectedTime === number(file.lastModified);
+    let photoLinks=[];
+    try { photoLinks=window.photoLocations(photo)||[]; } catch (_) {}
+    const keys=[...new Set([photo.contentKey,...photoLinks.map(link=>link&&link.contentKey)].filter(value=>validSavedKey(value,file)))];
+    const fingerprints=[...new Set([photo.fingerprint,...photoLinks.map(link=>link&&link.fingerprint)].filter(value=>validSavedFingerprint(value,file)))];
+    const normalizeName=value=>{try{return window.normalizeFileName(String(value||''))}catch(_){return String(value||'').trim().toLocaleLowerCase()}};
+    const normalizeStem=value=>{try{return window.normalizeFileStem(String(value||''))}catch(_){return normalizeName(value).replace(/\.[^.\/]+$/,'')}};
+    const expected=[{name:photo.name,size:photo.size,lastModified:photo.lastModified},...photoLinks.map(link=>({name:link&&link.name,size:link&&link.size,lastModified:link&&link.lastModified}))];
+    const actualName=String(file.name||''),actualNormalized=normalizeName(actualName),actualStem=normalizeStem(actualName);
+    const exactMetadata=expected.some(spec=>normalizeName(spec.name)===actualNormalized&&number(spec.size)>0&&number(spec.size)===number(file.size)&&number(spec.lastModified)>0&&number(spec.lastModified)===number(file.lastModified));
+    const metadataCandidate=expected.some(spec=>{
+      const sameName=!!actualNormalized&&normalizeName(spec.name)===actualNormalized;
+      const sameStem=!!actualStem&&normalizeStem(spec.name)===actualStem;
+      return (sameName||sameStem)&&number(spec.size)>0&&number(spec.size)===number(file.size)&&number(spec.lastModified)>0&&number(spec.lastModified)===number(file.lastModified);
     });
-    const exactMetadata = expected.some(spec=>normalizeName(spec.name) === actualNormalized &&
-      number(spec.size) > 0 && number(spec.size) === number(file.size) &&
-      number(spec.lastModified) > 0 && number(spec.lastModified) === number(file.lastModified));
-    if (keys.length || fingerprints.length) {
-      return {matched:false,key:keyValue,fingerprint:fingerprintValue,metadataCandidate:metadataMatches,method:metadataMatches?'metadata-review':'none'};
+    // Stage 1 — exact filename + exact size + lastModified. Duplicate candidates are still rejected by the resolver; no hashing or image decoding is needed.
+    if(exactMetadata){
+      return {matched:true,key:'',fingerprint:'',method:'legacy-metadata',matchedValue:`${actualNormalized}|${number(file.size)}|${number(file.lastModified)}`};
     }
-    if (exactMetadata) {
-      return {matched:true,key:keyValue,fingerprint:fingerprintValue,method:'legacy-metadata',matchedValue:`${actualNormalized}|${number(file.size)}|${number(file.lastModified)}`};
+    // Stage 2 — compare the compact file fingerprint first. It reads only the head/tail blocks.
+    let actualFingerprint='',legacy=null;
+    if(fingerprints.length){
+      actualFingerprint=await safeCall(window.fingerprint,file)||'';
+      const fp=validSavedFingerprint(actualFingerprint,file)?actualFingerprint:'';
+      if(fp&&fingerprints.includes(fp))return {matched:true,key:'',fingerprint:fp,method:'fingerprint',matchedValue:fp};
     }
-    return {matched:false,key:keyValue,fingerprint:fingerprintValue,metadataCandidate:metadataMatches,method:metadataMatches?'metadata-review':'none'};
+    // Stage 3 — full content key only when no saved fingerprint matched (or none exists).
+    let actualKey='';
+    if(keys.length){
+      actualKey=await safeCall(window.contentKey,file)||'';
+      const keyValue=validSavedKey(actualKey,file)?actualKey:'';
+      if(keyValue&&keys.includes(keyValue))return {matched:true,key:keyValue,fingerprint:validSavedFingerprint(actualFingerprint,file)?actualFingerprint:'',method:'content-key',matchedValue:keyValue};
+    }
+    // Compatibility fallback for historical FNV hashes made before WebCrypto was available.
+    if(keys.length||fingerprints.length){
+      legacy=await legacyLinkHashes(file);
+      if(legacy.fingerprint&&fingerprints.includes(legacy.fingerprint))return {matched:true,key:legacy.contentKey||'',fingerprint:legacy.fingerprint,method:'legacy-fingerprint',matchedValue:legacy.fingerprint};
+      if(legacy.contentKey&&keys.includes(legacy.contentKey))return {matched:true,key:legacy.contentKey,fingerprint:legacy.fingerprint||'',method:'legacy-content-key',matchedValue:legacy.contentKey};
+    }
+    const keyValue=validSavedKey(actualKey,file)?actualKey:'';
+    const fingerprintValue=validSavedFingerprint(actualFingerprint,file)?actualFingerprint:'';
+    return {matched:false,key:keyValue,fingerprint:fingerprintValue,metadataCandidate,method:metadataCandidate?'metadata-review':'none'};
   };
 
   window.hasOriginalLink = function hasOriginalLinkR99(photo){
@@ -398,7 +380,7 @@
       busy = true;
       window.modal(`<h2>⚡ البحث عن أصل الصورة</h2><p id="r97SourceStatus">جارٍ فحص أسماء الملفات داخل «${esc(chosen.name || 'المصدر')}»…</p><div class="progress"><i id="r97SourceBar" style="width:4%"></i></div><p class="meta">لن يتم الحفظ إلا بعد التحقق أو اختيارك الصريح للصورة الصحيحة.</p><div class="actions"><button class="btn danger" data-action="cancelManualLink">إلغاء البحث</button></div>`);
       const status = $('#r97SourceStatus'), bar = $('#r97SourceBar');
-      const rows = [], exactCandidates = [];
+      const rows = [], exactNameCandidates = [], stemCandidates = [];
       const expectedName = window.normalizeFileName(photo.name), expectedStem = window.normalizeFileStem(photo.name);
       const walk = async (directory, relative='') => {
         for await (const [name, entry] of directory.entries()) {
@@ -409,7 +391,7 @@
           const row = {entry, name:String(name), relPath:window.normalizeFolderRelPath(rel)};
           rows.push(row);
           const normalized = window.normalizeFileName(name), stem = window.normalizeFileStem(name);
-          if ((expectedName && normalized === expectedName) || (expectedStem && stem === expectedStem)) exactCandidates.push(row);
+          if (expectedName && normalized === expectedName) exactNameCandidates.push(row); else if (expectedStem && stem === expectedStem) stemCandidates.push(row);
           if (rows.length % 80 === 0) {
             if (status) status.textContent = `فحص ${rows.length} صورة…`;
             if (bar) bar.style.width = '25%';
@@ -420,15 +402,37 @@
       try {
         await walk(chosen, '');
         if (manualLinkSession && manualLinkSession.cancelled) throw Object.assign(new Error('MANUAL_LINK_CANCELLED'), {name:'ManualLinkCancelled'});
-        const matched = [];
-        for (let i=0;i<exactCandidates.length;i++) {
-          const row = exactCandidates[i];
-          try {
-            const file = await row.entry.getFile();
-            const identity = await window.verifyExactPhotoCandidate(photo, file);
-            if (identity && identity.matched && identity.method !== 'legacy-metadata') matched.push({p:photo,row,file,identity,rel:window.normalizeFolderRelPath([baseRel,row.relPath].filter(Boolean).join('/'))});
-          } catch (_) {}
-          if (status && i % 8 === 0) status.textContent = `التحقق من الاسم المتطابق ${i+1} / ${exactCandidates.length}…`;
+        const checkCandidates = async (candidates, stageLabel) => {
+          const hits = [];
+          for (let i=0;i<candidates.length;i++) {
+            const row = candidates[i];
+            try {
+              const file = await row.entry.getFile();
+              const identity = await window.verifyExactPhotoCandidate(photo, file);
+              if (identity && identity.matched) hits.push({p:photo,row,file,identity,rel:window.normalizeFolderRelPath([baseRel,row.relPath].filter(Boolean).join('/'))});
+            } catch (_) {}
+            if (status && i % 8 === 0) status.textContent = `${stageLabel} ${i+1} / ${candidates.length}…`;
+          }
+          return hits;
+        };
+        // Name first, then extension-insensitive stem. Fingerprints are tried only after both name passes fail.
+        let matched = await checkCandidates(exactNameCandidates, 'التحقق من الاسم المطابق');
+        if (!matched.length && stemCandidates.length) matched = await checkCandidates(stemCandidates, 'التحقق من الاسم دون الامتداد');
+        if (!matched.length && (photo.contentKey || photo.fingerprint) && Number(photo.size) > 0) {
+          const seen = new Set([...exactNameCandidates,...stemCandidates].map(row=>row.relPath));
+          const byFingerprint = [];
+          for (let i=0;i<rows.length;i++) {
+            if (seen.has(rows[i].relPath)) continue;
+            try {
+              const file = await rows[i].entry.getFile();
+              if (Number(file.size) !== Number(photo.size)) continue;
+              const identity = await window.verifyExactPhotoCandidate(photo,file);
+              if (identity && identity.matched) byFingerprint.push({p:photo,row:rows[i],file,identity,rel:window.normalizeFolderRelPath([baseRel,rows[i].relPath].filter(Boolean).join('/'))});
+            } catch (_) {}
+            if (status && i % 32 === 0) status.textContent = `فحص بصمة الملفات المتساوية في الحجم ${i+1} / ${rows.length}…`;
+            if (i % 32 === 0) await new Promise(resolve=>setTimeout(resolve,0));
+          }
+          matched = byFingerprint;
         }
         if (matched.length > 1) {
           /* Multiple files can be byte-identical copies in different folders.
@@ -646,44 +650,79 @@
       try { return window.normalizeFileStem(value); }
       catch (_) { return value.replace(/\.[^.\/]+$/, ''); }
     }).filter(Boolean));
-    const rows = [], seen = new Set();
+    const exactRows = [], stemRows = [], seen = new Set(), stemSeen = new Set();
     for (const name of normalized) for (const row of arrayForKey(index.byName, name)) {
       const key = String(row.relPath || row.rowId || '');
-      if (key && !seen.has(key)) { seen.add(key); rows.push(row); }
+      if (key && !seen.has(key)) { seen.add(key); exactRows.push(row); }
     }
     for (const stem of stems) for (const row of arrayForKey(index.byStem, stem)) {
       const key = String(row.relPath || row.rowId || '');
-      if (key && !seen.has(key)) { seen.add(key); rows.push(row); }
+      if (key && !seen.has(key) && !stemSeen.has(key)) { stemSeen.add(key); stemRows.push(row); }
     }
-    return rows;
+    const primary = exactRows.length ? exactRows : stemRows;
+    primary.fallbackStemRows = exactRows.length ? stemRows : [];
+    primary.fallbackIndex = Array.isArray(index.rows) ? index : null;
+    return primary;
+  }
+  async function fingerprintRowsBySize(index, size) {
+    if (!index || !Array.isArray(index.rows) || !(Number(size) > 0)) return [];
+    if (!index.__osraSizeIndexPromise) {
+      index.__osraSizeIndexPromise = (async () => {
+        const map = new Map();
+        for (let i=0;i<index.rows.length;i++) {
+          try {
+            const row=index.rows[i],file=await row.entry.getFile(),n=Number(file.size)||0;
+            if(n){const list=map.get(n)||[];list.push(row);map.set(n,list)}
+          } catch (_) {}
+          if(i%160===0)await new Promise(resolve=>setTimeout(resolve,0));
+        }
+        return map;
+      })();
+    }
+    try { const map=await index.__osraSizeIndexPromise;return map.get(Number(size))||[]; }
+    catch (_) { return []; }
   }
   function resolvedCandidateRow(photo, candidates) {
-    if (!candidates || !candidates.length) return null;
+    if (!candidates || (!candidates.length && !candidates.fallbackIndex)) return null;
     let selected = null;
+    const groups = [];
+    if(candidates.length)groups.push(candidates);
+    if(Array.isArray(candidates.fallbackStemRows)&&candidates.fallbackStemRows.length)groups.push(candidates.fallbackStemRows);
+    const fallbackIndex=candidates.fallbackIndex||null;
     const proxy = {
-      ...candidates[0],
+      ...(candidates[0]||{}),
       __osraIdentity: null,
       entry: {
         getFile: async () => {
           if (selected) return selected.file;
-          const hits = [];
-          for (const original of candidates) {
-            try {
-              const file = await original.entry.getFile();
-              const identity = await window.verifyExactPhotoCandidate(photo, file);
-              if (identity && identity.matched === true) hits.push({ row: original, file, identity });
-            } catch (error) {
-              console.warn('[OsRa R99] candidate skipped', original.relPath, error);
+          let chosenGroupHits = [];
+          const tested=new Set();
+          const testGroup=async group=>{
+            const hits=[];
+            for(const original of group||[]){
+              const key=String(original.relPath||original.rowId||'');if(key&&tested.has(key))continue;if(key)tested.add(key);
+              try{
+                const file=await original.entry.getFile();
+                const identity=await window.verifyExactPhotoCandidate(photo,file);
+                if(identity&&identity.matched===true)hits.push({row:original,file,identity});
+              }catch(error){console.warn('[OsRa R113] candidate skipped',original.relPath,error)}
             }
+            return hits;
+          };
+          // Stage 1: exact name; Stage 1b: same stem only if exact-name candidates did not match.
+          for(const group of groups){const hits=await testGroup(group);if(hits.length){chosenGroupHits=hits;break}}
+          // Stage 2: compact fingerprint/content key over same-size files only. Cache the size index once per source folder.
+          if(!chosenGroupHits.length&&fallbackIndex&&Number(photo&&photo.size)>0){
+            const sizeRows=await fingerprintRowsBySize(fallbackIndex,photo.size);
+            chosenGroupHits=await testGroup(sizeRows);
           }
-          // More than one hit is ambiguous even when partial hashes are equal:
-          // OsRa's historical hashes sample file edges, not every byte.
-          if (hits.length !== 1) {
-            const error = new Error(hits.length ? 'MULTIPLE_IDENTITY_MATCHES_REQUIRE_REVIEW' : 'NO_IDENTITY_MATCH');
-            error.name = hits.length ? 'AmbiguousPhotoCandidate' : 'PhotoCandidateNotVerified';
+          // More than one verified path is ambiguous; never choose the first duplicate automatically.
+          if (chosenGroupHits.length !== 1) {
+            const error = new Error(chosenGroupHits.length ? 'MULTIPLE_IDENTITY_MATCHES_REQUIRE_REVIEW' : 'NO_IDENTITY_MATCH');
+            error.name = chosenGroupHits.length ? 'AmbiguousPhotoCandidate' : 'PhotoCandidateNotVerified';
             throw error;
           }
-          selected = hits[0];
+          selected = chosenGroupHits[0];
           const entry = proxy.entry;
           Object.assign(proxy, selected.row);
           proxy.entry = entry;
@@ -730,19 +769,19 @@
   };
 
   /* Both manual/quick and fast-source routes share these indexes. */
-  window.buildDirectFolderIndex = async function buildDirectFolderIndexR99(dir, pathBase = '') {
-    const byName = new Map(), byStem = new Map(); let filesSeen = 0;
+  window.buildDirectFolderIndex = async function buildDirectFolderIndexR100(dir, pathBase = '') {
+    const byName = new Map(), byStem = new Map(), rows=[]; let filesSeen = 0;
     for await (const [name, entry] of dir.entries()) {
       if (entry.kind !== 'file' || !window.isImage(name)) continue;
       filesSeen++;
-      const row = {entry,relPath:pathBase ? `${pathBase}/${name}` : String(name),name:String(name)};
+      const row = {entry,relPath:pathBase ? `${pathBase}/${name}` : String(name),name:String(name)};rows.push(row);
       addCandidate(byName, window.normalizeFileName(name), row);
       addCandidate(byStem, window.normalizeFileStem(name), row);
     }
-    return {byName,byStem,filesSeen,dir};
+    return {byName,byStem,rows,filesSeen,dir};
   };
   window.buildRecursiveNameIndex = async function buildRecursiveNameIndexR99(dir, pathBase, wanted, onProgress) {
-    const wantedNames = new Set(), wantedStems = new Set(), byName = new Map(), byStem = new Map();
+    const wantedNames = new Set(), wantedStems = new Set(), byName = new Map(), byStem = new Map(), rows=[];
     for (const target of wanted || []) {
       const names = [target.photo?.name];
       try { for (const link of window.photoLocations(target.photo) || []) names.push(String(link.relPath || '').split('/').pop()); } catch (_) {}
@@ -760,15 +799,15 @@
         if (entry.kind !== 'file' || !window.isImage(name)) continue;
         filesSeen++;
         const normalizedName = window.normalizeFileName(name), normalizedStem = window.normalizeFileStem(name);
+        const row = {entry,relPath:pathBase ? `${pathBase}/${rel}` : rel,name:String(name)};rows.push(row);
         if (!wantedNames.has(normalizedName) && !wantedStems.has(normalizedStem)) continue;
-        const row = {entry,relPath:pathBase ? `${pathBase}/${rel}` : rel,name:String(name)};
         addCandidate(byName, normalizedName, row); addCandidate(byStem, normalizedStem, row);
       }
       const candidates = new Set([...byName.values(),...byStem.values()].flat().map(row=>row.relPath));
       onProgress?.({filesSeen,candidates:candidates.size});
     }
     await walk(dir, '');
-    return {byName,byStem,filesSeen};
+    return {byName,byStem,rows,filesSeen};
   };
 
   window.folderCandidate = function folderCandidateR99(target, index) {
