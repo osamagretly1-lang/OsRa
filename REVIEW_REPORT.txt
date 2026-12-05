@@ -1,11 +1,17 @@
-OsRa v118 / R42 final review report
+نتيجة المراجعة التقنية — R113 HQ R3
 
-- IndexedDB VER=100 preserved; no DB version change.
-- Unified build: osra118-r42-complete-surprise-system in index.html, app.js SW registration, and sw.js cache.
-- showRomanticFloat uses computed animation duration + delay for cleanup.
-- Giant countdown reduced-motion rule no longer uses !important.
-- Five CSS-3D-style couple dance modes added; random selection per opening celebration; 20–30 second dance window.
-- Page-turn: Osama appears only on forward flips; Rania only on backward flips; auto cleanup after the flip.
-- Classic dog scenes are mutually exclusive; boot celebration now uses one dog only.
-- Missing thumbnail fallback is direct-from-linked-original for at most two visible failures per hydration batch; no thumbnail is saved by this fallback.
-- The R42 archive did not contain assets/osama-3d.png or assets/rania-3d.png. The code references those exact paths and uses a graceful fallback until the PNGs are supplied.
+{
+  "syntax_check": true,
+  "behavior_tests_exit": 0,
+  "behavior_tests": "{\n  \"parentFolderSelection\": [\n    \"تم ربط 1 صورة HQ. غير موجودة بالمكتبة: 0؛ ملفات مفقودة: 0؛ أحجام غير مطابقة: 0؛ مسارات غير صالحة: 0؛ مكررات: 0؛ اختلاف بصمة المجموعة لم يمنع الربط بعد التحقق من photoId والملفات.\"\n  ],\n  \"duplicatePhotoIdDeduplication\": [\n    \"تم ربط 2 صورة HQ. غير موجودة بالمكتبة: 0؛ ملفات مفقودة: 0؛ أحجام غير مطابقة: 0؛ مسارات غير صالحة: 0؛ مكررات: 1.\"\n  ],\n  \"pathTraversalRejected\": [\n    \"المصدر مقروء، لكن لا توجد photoId مشتركة مع المكتبة الحالية. غير معروفة: 0؛ مسارات غير صالحة: 1.\"\n  ]\n}\n",
+  "static_checks": {
+    "original_manifest_reader": true,
+    "dataset_key_only_diagnostic": true,
+    "photo_id_intersection": true,
+    "path_traversal_rejection": true,
+    "validates_all_candidate_files": true,
+    "bounded_parallelism": true,
+    "does_not_write_or_delete_photo_data": true,
+    "does_not_change_visual_assets": true
+  }
+}
