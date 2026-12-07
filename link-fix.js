@@ -1,9 +1,9 @@
-/* OsRa R99 — multi-signal verification, duplicate-name candidate preservation, and restored link modes.
+/* OsRa R114 — multi-signal verification, responsive indexes, and restored link modes.
    This patch only attaches an original-file handle to an EXISTING photo record.
    It never creates a photo, album, memory, or thumbnail. */
 (function installOsRaLinkRepairR99(){
   'use strict';
-  const BUILD = 'osra122-20261118-r113-name-fingerprint-visual-stages';
+  const BUILD = 'osra122-20261207-r114-link-identity-safety';
   if (window.__osraLinkRepairBuild === BUILD) return;
 
   const originalNormalizePhotoLinks = window.normalizePhotoLinks;
@@ -131,7 +131,7 @@
       return (sameName||sameStem)&&number(spec.size)>0&&number(spec.size)===number(file.size)&&number(spec.lastModified)>0&&number(spec.lastModified)===number(file.lastModified);
     });
     // Stage 1 — exact filename + exact size + lastModified. Duplicate candidates are still rejected by the resolver; no hashing or image decoding is needed.
-    if(exactMetadata){
+    if(exactMetadata && !keys.length && !fingerprints.length){
       return {matched:true,key:'',fingerprint:'',method:'legacy-metadata',matchedValue:`${actualNormalized}|${number(file.size)}|${number(file.lastModified)}`};
     }
     // Stage 2 — compare the compact file fingerprint first. It reads only the head/tail blocks.
@@ -418,7 +418,9 @@
         // Name first, then extension-insensitive stem. Fingerprints are tried only after both name passes fail.
         let matched = await checkCandidates(exactNameCandidates, 'التحقق من الاسم المطابق');
         if (!matched.length && stemCandidates.length) matched = await checkCandidates(stemCandidates, 'التحقق من الاسم دون الامتداد');
-        if (!matched.length && (photo.contentKey || photo.fingerprint) && Number(photo.size) > 0) {
+        const hasIdentityHashes = !!(photo.contentKey || photo.fingerprint ||
+          (window.photoLocations(photo) || []).some(link => link && (link.contentKey || link.fingerprint)));
+        if (!matched.length && hasIdentityHashes && Number(photo.size) > 0) {
           const seen = new Set([...exactNameCandidates,...stemCandidates].map(row=>row.relPath));
           const byFingerprint = [];
           for (let i=0;i<rows.length;i++) {
@@ -769,7 +771,7 @@
   };
 
   /* Both manual/quick and fast-source routes share these indexes. */
-  window.buildDirectFolderIndex = async function buildDirectFolderIndexR100(dir, pathBase = '') {
+  window.buildDirectFolderIndex = async function buildDirectFolderIndexR114(dir, pathBase = '', onProgress) {
     const byName = new Map(), byStem = new Map(), rows=[]; let filesSeen = 0;
     for await (const [name, entry] of dir.entries()) {
       if (entry.kind !== 'file' || !window.isImage(name)) continue;
@@ -777,6 +779,10 @@
       const row = {entry,relPath:pathBase ? `${pathBase}/${name}` : String(name),name:String(name)};rows.push(row);
       addCandidate(byName, window.normalizeFileName(name), row);
       addCandidate(byStem, window.normalizeFileStem(name), row);
+      if (filesSeen % 100 === 0) {
+        try { onProgress?.({filesSeen,candidates:rows.length}); } catch (_) {}
+        await new Promise(resolve => setTimeout(resolve,0));
+      }
     }
     return {byName,byStem,rows,filesSeen,dir};
   };
@@ -800,8 +806,14 @@
         filesSeen++;
         const normalizedName = window.normalizeFileName(name), normalizedStem = window.normalizeFileStem(name);
         const row = {entry,relPath:pathBase ? `${pathBase}/${rel}` : rel,name:String(name)};rows.push(row);
-        if (!wantedNames.has(normalizedName) && !wantedStems.has(normalizedStem)) continue;
-        addCandidate(byName, normalizedName, row); addCandidate(byStem, normalizedStem, row);
+        if (wantedNames.has(normalizedName) || wantedStems.has(normalizedStem)) {
+          addCandidate(byName, normalizedName, row); addCandidate(byStem, normalizedStem, row);
+        }
+        if (filesSeen % 100 === 0) {
+          const candidates = new Set([...byName.values(),...byStem.values()].flat().map(row=>row.relPath));
+          onProgress?.({filesSeen,candidates:candidates.size});
+          await new Promise(resolve => setTimeout(resolve,0));
+        }
       }
       const candidates = new Set([...byName.values(),...byStem.values()].flat().map(row=>row.relPath));
       onProgress?.({filesSeen,candidates:candidates.size});

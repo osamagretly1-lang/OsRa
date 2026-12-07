@@ -1,6 +1,6 @@
 // OsRa full-site merge — preserves the archived photo-linking engine and the standalone R103 link-fix layer.
 window.__osraBootAt=performance.now();
-const OSRA_BUILD='OsRa v122 — 2026-11-18 — R113 CALENDAR OCCASIONS STAGED LINKING';
+const OSRA_BUILD='OsRa v122 — 2026-12-07 — R114 HQ INTEGRITY AND LINK SAFETY';
 const OSRA_3D_ASSETS={osama:'assets/osama-3d.png',rania:'assets/rania-3d.png'};
 const OSRA_MASCOT_ASSETS=[
  {key:'dog',src:'assets/mascots/dog.png',label:'الكلب'},
@@ -912,7 +912,7 @@ function hqCoverageStats(photoIds=hqIncludedPhotos().map(p=>p.id)){
 function hqSanitizeName(v){return String(v||'').replace(/[\\/:*?"<>|]/g,'_').replace(/\s+/g,' ').trim()||'صور'}
 function hqIncludedPhotos(){const ids=new Set();for(const m of visibleMemories()){for(const pid of (m.photoIds||[]))if(hqEligiblePhoto(photos.get(pid)))ids.add(pid)}return [...ids].map(id=>photos.get(id)).filter(hqEligiblePhoto)}
 async function hqPermission(ask=true){if(!hqSourceHandle)return false;try{const q=await hqSourceHandle.queryPermission({mode:'read'});if(q==='granted')return true;if(!ask)return false;return await hqSourceHandle.requestPermission({mode:'read'})==='granted'}catch{return false}}
-async function findHQFile(p,ask=true){if(!p||!hqSourceHandle||!hqIndex.has(p.id))return null;if(!(await hqPermission(ask)))return null;const item=hqIndex.get(p.id);try{const fh=await resolve(hqSourceHandle,item.hqPath),file=await fh.getFile();if(item.originalBytes===true&&Number(item.originalSize)>0&&Number(file.size)!==Number(item.originalSize))throw new Error('HQ original size mismatch');return {file,item}}catch(e){console.warn('hq source unavailable or file validation failed',p?.id,item,e);return null}}
+async function findHQFile(p,ask=true){if(!p||!hqSourceHandle||!hqIndex.has(p.id))return null;if(!(await hqPermission(ask)))return null;const item=hqIndex.get(p.id);try{const safePath=safeHQZipPath(item.hqPath);if(!safePath)throw new Error('Invalid HQ path');const expectedOriginal=Number(item.originalSize||item.size)||0,photoSize=Number(p.size)||0,expectedModified=Number(item.originalLastModified)||0,photoModified=Number(p.lastModified)||0;if(expectedOriginal>0&&photoSize>0&&expectedOriginal!==photoSize)throw new Error('HQ source does not belong to this original photo size');if(expectedModified>0&&photoModified>0&&expectedModified!==photoModified)throw new Error('HQ source does not belong to this original photo date');const fh=await resolve(hqSourceHandle,safePath.path),file=await fh.getFile(),expectedHQ=Number(item.hqSize)||0;if(!(Number(file.size)>0))throw new Error('HQ file is empty');if(expectedHQ>0&&Number(file.size)!==expectedHQ)throw new Error('HQ file size mismatch');if(item.originalBytes===true&&Number(item.originalSize)>0&&Number(file.size)!==Number(item.originalSize))throw new Error('HQ original size mismatch');return {file,item}}catch(e){console.warn('hq source unavailable or file validation failed',p?.id,item,e);return null}}
 async function getBestPhotoFile(p,ask=true){const original=await findOriginalFile(p,ask);if(original)return {...original,kind:'original'};const cloudCached=await osraDriveGetCachedOriginal(p.id,p.name,p.mimeType);if(cloudCached)return {file:cloudCached,kind:'cloud-offline',source:null};const hq=await findHQFile(p,ask);if(hq)return {...hq,kind:'hq'};return null}
 function hqProgressModal(title='إنشاء مصدر الصور عالي الجودة'){modal(`<h2>${title}</h2><div class="card"><b id="hqProgressTitle">بدء العمل…</b><div class="progress" style="margin-top:10px"><i id="hqProgressBar" style="width:0%"></i></div><div class="meta" id="hqProgressMeta" style="margin-top:8px">0%</div></div><div class="actions" style="margin-top:12px"><button class="btn" data-action="closeHQProgress">إخفاء النافذة</button></div>`)}
 function updateHQProgress(done,total,label=''){const pct=total?Math.min(100,Math.round(done*100/total)):0;const b=document.getElementById('hqProgressBar'),m=document.getElementById('hqProgressMeta'),t=document.getElementById('hqProgressTitle');if(b)b.style.width=pct+'%';if(m)m.textContent=`${pct}% — ${done} من ${total}${label?' • '+label:''}`;if(t)t.textContent=label||'جارٍ تجهيز الصور…';}
@@ -1068,7 +1068,7 @@ async function hqBuildCore({root,scope,photoIds,resume=false,forZip=false,qualit
    const ex0=hqExpectedPath(p),oldItem=manifestMap.get(pid);
    const oldQuality=oldItem?.quality||(oldItem?.originalBytes===true?'original':'');
    if(existing?.version>=3&&oldItem?.hqPath&&oldQuality===quality&&oldItem?.originalRelPath===ex0?.originalRel&&Number(oldItem.originalSize||0)===Number(p.size||0)&&Number(oldItem.originalLastModified||0)===Number(p.lastModified||0)){
-    try{const parts=oldItem.hqPath.split('/').filter(Boolean),fn=parts.pop();let odir=root;for(const part of parts)odir=await odir.getDirectoryHandle(part,{create:false});await (await odir.getFileHandle(fn,{create:false})).getFile();cp.nextIndex=idx+1;cp.lastName=p.name||'';updateHQProgress(cp.nextIndex,requested.length,`موجود بالفعل: ${p.name||''}`);continue}catch{}
+    try{const safeOldPath=safeHQZipPath(oldItem.hqPath);if(!safeOldPath)throw new Error('Invalid saved HQ path');const parts=[...safeOldPath.parts],fn=parts.pop();let odir=root;for(const part of parts)odir=await odir.getDirectoryHandle(part,{create:false});const oldFile=await (await odir.getFileHandle(fn,{create:false})).getFile(),expectedHQ=Number(oldItem.hqSize)||0;if(!(Number(oldFile.size)>0)||(expectedHQ>0&&Number(oldFile.size)!==expectedHQ)||(oldItem.originalBytes===true&&Number(oldItem.originalSize)>0&&Number(oldFile.size)!==Number(oldItem.originalSize)))throw new Error('Saved HQ file failed integrity check');cp.nextIndex=idx+1;cp.lastName=p.name||'';updateHQProgress(cp.nextIndex,requested.length,`موجود بالفعل: ${p.name||''}`);continue}catch{}
    }
    const hit=await findOriginalFile(p,true);
    if(!hit){failed.add(pid);cp.nextIndex=idx+1;cp.lastName=p.name||'';await persistHQCheckpoint({...cp,status:'running',nextIndex:cp.nextIndex,failedIds:[...failed],lastName:cp.lastName});await hqYield();continue}
@@ -1118,11 +1118,63 @@ class SimpleZipWriter{
  async finalize(){const enc=new TextEncoder();const cdStart=this.offset;for(const e of this.entries){const h=new Uint8Array(46+e.nb.length),dv=new DataView(h.buffer);dv.setUint32(0,0x02014b50,true);dv.setUint16(4,20,true);dv.setUint16(6,20,true);dv.setUint16(8,0x800,true);dv.setUint16(10,0,true);dv.setUint16(12,e.time,true);dv.setUint16(14,e.date,true);dv.setUint32(16,e.crc,true);dv.setUint32(20,e.size,true);dv.setUint32(24,e.size,true);dv.setUint16(28,e.nb.length,true);dv.setUint16(30,0,true);dv.setUint16(32,0,true);dv.setUint16(34,0,true);dv.setUint16(36,0,true);dv.setUint32(38,0,true);dv.setUint32(42,e.offset,true);h.set(e.nb,46);await this.write(h)}const cdSize=this.offset-cdStart,tail=new Uint8Array(22),dv=new DataView(tail.buffer),n=this.entries.length;dv.setUint32(0,0x06054b50,true);dv.setUint16(8,n,true);dv.setUint16(10,n,true);dv.setUint32(12,cdSize,true);dv.setUint32(16,cdStart,true);dv.setUint16(20,0,true);await this.write(tail);await this.stream.close();this.closed=true;return this.offset}
  async abort(){try{await this.stream?.abort()}catch{}this.closed=true}
 }
-function zipNeedsPart(current,entryBytes){return current>0&&current+entryBytes+22>HQ_ZIP_PART_MAX}
-async function createHQZip(parent,root,manifest){if(!parent||!root||!manifest)return [];
- const stamp=new Date().toISOString().replace(/[-:T]/g,'').slice(0,14),items=[{name:'manifest.json',blob:new Blob([JSON.stringify(manifest,null,2)],{type:'application/json'})},{name:'README.txt',blob:new Blob([`OsRa HQ Source\n\n${manifest.photoCount||0} صورة عالية الجودة.\nالجودة المختارة: ${manifest.quality||'original'}.\nالأوضاع: Original (ملفات المصدر كما هي)، Compact (حد أقصى 2048px / WebP 88%)، Balanced (حد أقصى 2560px / WebP 92%).\nكل وضع مضغوط يحفظ في مجلد مستقل، ولا يتم حذف الصور الأصلية.\nتفاصيل كل صورة ومسارها محفوظة في manifest.json.\n`],{type:'text/plain;charset=utf-8'})}];for(const item of (manifest.items||[])){try{const parts=String(item.hqPath).split('/').filter(Boolean);let dir=root;for(let i=0;i<parts.length-1;i++)dir=await dir.getDirectoryHandle(parts[i],{create:false});const fh=await dir.getFileHandle(parts.at(-1),{create:false});items.push({name:item.hqPath,blob:await fh.getFile()})}catch(e){console.warn('hq zip source skipped',item?.photoId,e)}}
- const outs=[],files=[];let writer=null,part=0;const newPart=async()=>{part++;const h=await parent.getFileHandle(`OsRa_HQ_Source_${stamp}_part${String(part).padStart(2,'0')}.zip`,{create:true});const z=new SimpleZipWriter(h);await z.open();outs.push({handle:h,name:h.name});return z};writer=await newPart();let cur=0;for(let i=0;i<items.length;i++){const item=items[i],nb=new TextEncoder().encode(item.name);const size=Number(item.blob.size)||0,entryBytes=30+nb.length+size+46+nb.length;if(zipNeedsPart(cur,entryBytes)){cur=0;await writer.finalize();writer=await newPart()}await writer.addBlob(item.name,item.blob);cur+=entryBytes;const pct=Math.min(100,Math.round((i+1)*100/items.length));updateHQProgress(i+1,items.length,`تجهيز ZIP ${part} — ${pct}%`)}if(writer&&!writer.closed)await writer.finalize();for(const o of outs){try{files.push(await o.handle.getFile())}catch{}}return files}
-async function backupPayloadForExport(){const payload=backupPayload();payload.photoManifest=await Promise.all(payload.photoManifest.map(async m=>{const b=await getThumbBlob(m.id);if(!b)return m;const data=await blobToBase64(b);return data?{...m,thumb:{type:b.type||'image/webp',data}}:m}));return payload}
+function zipNeedsPart(current,entryBytes,entryCount=0){return current>0&&(current+entryBytes+22>HQ_ZIP_PART_MAX||entryCount>=65534)}
+function safeHQZipPath(value){const path=String(value||''),parts=path.split('/');if(!path||path.startsWith('/')||path.includes('\\')||parts.some(part=>!part||part==='.'||part==='..'||part.includes(':')))return null;return {path,parts}}
+async function createHQZip(parent,root,manifest){
+ if(!parent||!root||!manifest)return [];
+ const manifestRows=Array.isArray(manifest.items)?manifest.items:[];
+ if(!manifestRows.length)throw new Error('مصدر HQ لا يحتوي صورًا لإضافتها إلى ZIP.');
+ if(Number(manifest.photoCount)>0&&Number(manifest.photoCount)!==manifestRows.length)throw new Error('عدد الصور في manifest لا يطابق قائمة الملفات.');
+ const stamp=new Date().toISOString().replace(/[-:T]/g,'').slice(0,14);
+ const items=[
+  {name:'manifest.json',blob:new Blob([JSON.stringify(manifest,null,2)],{type:'application/json'})},
+  {name:'README.txt',blob:new Blob([`OsRa HQ Source\n\n${manifest.photoCount||0} صورة عالية الجودة.\nالجودة المختارة: ${manifest.quality||'original'}.\nالأوضاع: Original (ملفات المصدر كما هي)، Compact (حد أقصى 2048px / WebP 88%)، Balanced (حد أقصى 2560px / WebP 92%).\nكل وضع مضغوط يحفظ في مجلد مستقل، ولا يتم حذف الصور الأصلية.\nتفاصيل كل صورة ومسارها محفوظة في manifest.json.\n`],{type:'text/plain;charset=utf-8'})}
+ ];
+ // Validate every referenced file before creating any ZIP part. Never ship a manifest with missing payload files.
+ const seenPhotoIds=new Set();
+ for(const row of manifestRows){
+  const photoId=String(row?.photoId||''),safe=safeHQZipPath(row?.hqPath);
+  if(!photoId||!safe)throw new Error(`مسار HQ غير صالح داخل manifest للصورة ${photoId||'غير معروفة'}.`);
+  if(seenPhotoIds.has(photoId))throw new Error(`يوجد تكرار photoId داخل manifest: ${photoId}.`);
+  seenPhotoIds.add(photoId);
+  let dir=root;
+  for(const part of safe.parts.slice(0,-1))dir=await dir.getDirectoryHandle(part,{create:false});
+  const fh=await dir.getFileHandle(safe.parts.at(-1),{create:false}),blob=await fh.getFile(),expected=Number(row.hqSize)||0;
+  if(!(Number(blob.size)>0)||(expected>0&&Number(blob.size)!==expected))throw new Error(`ملف HQ مفقود أو حجمه غير مطابق: ${row.name||photoId} (${row.hqPath}).`);
+  items.push({name:safe.path,blob});
+ }
+ const outs=[];let writer=null,part=0;
+ const removePartialParts=async()=>{for(const out of outs){try{await parent.removeEntry(out.name)}catch(e){console.warn('could not remove incomplete HQ ZIP part',out.name,e)}}};
+ const newPart=async()=>{
+  part++;
+  const base=`OsRa_HQ_Source_${stamp}_part${String(part).padStart(2,'0')}`;
+  let name=`${base}.zip`,suffix=1;
+  while(true){
+   try{await parent.getFileHandle(name,{create:false});name=`${base}_${++suffix}.zip`;}
+   catch(e){if(e?.name!=='NotFoundError')throw e;break;}
+  }
+  const h=await parent.getFileHandle(name,{create:true}),z=new SimpleZipWriter(h);
+  await z.open();outs.push({handle:h,name});return z;
+ };
+ try{
+  writer=await newPart();let cur=0;
+  for(let i=0;i<items.length;i++){
+   const item=items[i],nb=new TextEncoder().encode(item.name),size=Number(item.blob.size)||0,entryBytes=30+nb.length+size+46+nb.length;
+   if(entryBytes+22>HQ_ZIP_PART_MAX)throw new Error(`حجم ملف واحد أكبر من الحد الآمن لجزء ZIP: ${item.name}.`);
+   if(zipNeedsPart(cur,entryBytes,writer.entries.length)){cur=0;await writer.finalize();writer=await newPart()}
+   await writer.addBlob(item.name,item.blob);cur+=entryBytes;
+   const pct=Math.min(100,Math.round((i+1)*100/items.length));updateHQProgress(i+1,items.length,`تجهيز ZIP ${part} — ${pct}%`);
+  }
+  if(writer&&!writer.closed)await writer.finalize();
+  const files=[];for(const out of outs){const file=await out.handle.getFile();if(!(file.size>0))throw new Error(`ملف ZIP فارغ: ${out.name}`);files.push(file)}
+  return files;
+ }catch(error){
+  if(writer&&!writer.closed)await writer.abort();
+  await removePartialParts();
+  throw error;
+ }
+}
+async function backupPayloadForExport(){const portable=JSON.parse(JSON.stringify(backupPayload()));const payload=cleanExternalBackupPayload(portable);payload.photoManifest=await Promise.all(payload.photoManifest.map(async m=>{const b=await getThumbBlob(m.id);if(!b)return m;const data=await blobToBase64(b);return data?{...m,thumb:{type:b.type||'image/webp',data}}:m}));return payload}
 function backupPayload(){return {app:'OsRa',version:27,exportedAt:new Date().toISOString(),settings:structuredClone(state.settings),memories:structuredClone(state.memories),events:structuredClone(state.events),dreams:structuredClone(state.dreams),verses:structuredClone(state.verses),prayers:structuredClone(state.prayers),messages:structuredClone(state.messages),excludedPhotos:structuredClone(state.excludedPhotos),photoManifest:[...photos.values()].map(p=>({id:p.id,relPath:p.relPath,name:p.name,album:p.album,manualAlbum:!!p.manualAlbum,autoAlbum:p.autoAlbum!==false,layoutLocked:!!p.layoutLocked,sourceId:p.sourceId||'',sourceLinks:photoLocations(p),mediaType:'image',mimeType:p.mimeType||'',excluded:false,size:p.size,lastModified:p.lastModified,addedAt:p.addedAt,capturedAt:p.capturedAt||'',fingerprint:p.fingerprint||'',contentKey:p.contentKey||''}))};}
 async function saveSafetySnapshot(){try{await put('state',{key:'safetyBackup',value:backupPayload()})}catch(e){console.warn('safety backup failed',e)}}
 function scheduleSafetySnapshot(){clearTimeout(safetyTimer);safetyTimer=setTimeout(()=>saveSafetySnapshot(),1200)}
@@ -3421,7 +3473,7 @@ function romanticHeartTransition(kind='open'){
  document.body.appendChild(layer);setTimeout(()=>layer.remove(),1350);
 }
 
-async function chooseBackup(){if(!window.showSaveFilePicker){toast('اختيار مكان ثابت غير مدعوم في هذا المتصفح؛ استخدم Chrome حديث على Android وسيظهر التنزيل العادي كبديل.');return false}try{const h=await window.showSaveFilePicker({suggestedName:`OsRa_Backup_${today()}.json`,types:[{description:'OsRa Backup',accept:{'application/json':['.json']}}],excludeAcceptAllOption:false});backupFileHandle=h;const text=JSON.stringify(await backupPayloadForExport(),null,2);const w=await h.createWritable();await w.write(text);await w.close();backupMeta={lastSavedAt:Date.now(),lastAutoFileAt:Date.now()};await put('library',{key:'backup',handle:h,name:h.name,lastSavedAt:backupMeta.lastSavedAt,lastAutoFileAt:backupMeta.lastAutoFileAt});toast('تم تحديد مكان النسخة وحفظها بنجاح.');renderNoAnim();return true}catch(e){if(e?.name==='AbortError')toast('تم إلغاء اختيار مكان النسخة الاحتياطية.');else{console.error(e);toast('تعذر حفظ النسخة في الملف المحدد.')}return false}}
+async function chooseBackup(){if(!window.showSaveFilePicker){toast('اختيار مكان ثابت غير مدعوم في هذا المتصفح؛ استخدم Chrome حديث على Android وسيظهر التنزيل العادي كبديل.');return false}try{const h=await window.showSaveFilePicker({suggestedName:`OsRa_Backup_${today()}.json`,types:[{description:'OsRa Backup',accept:{'application/json':['.json']}}],excludeAcceptAllOption:false});const text=JSON.stringify(await backupPayloadForExport(),null,2),w=await h.createWritable();try{await w.write(text);await w.close()}catch(error){await w.abort?.().catch(()=>{});throw error}backupFileHandle=h;backupMeta={lastSavedAt:Date.now(),lastAutoFileAt:Date.now()};await put('library',{key:'backup',handle:h,name:h.name,lastSavedAt:backupMeta.lastSavedAt,lastAutoFileAt:backupMeta.lastAutoFileAt});toast('تم تحديد مكان النسخة وحفظها بنجاح.');renderNoAnim();return true}catch(e){if(e?.name==='AbortError')toast('تم إلغاء اختيار مكان النسخة الاحتياطية.');else{console.error(e);toast('تعذر حفظ النسخة في الملف المحدد.')}return false}}
 async function replacePhotoSnapshot(manifest){
  const list=Array.isArray(manifest)?manifest:[],old=new Map(photos),rebuilt=new Map(),keepThumbIds=new Set(list.map(x=>x.id));
  await new Promise((resolve,reject)=>{const tx=db.transaction(['photos','thumbs'],'readwrite'),st=tx.objectStore('photos'),ts=tx.objectStore('thumbs');for(const id of old.keys())if(!keepThumbIds.has(id))ts.delete(id);st.clear();for(const p0 of list){const p=old.get(p0.id)||{},blob=p0.thumb?base64ToBlob(p0.thumb):null,merged={...p0,excluded:false,layoutLocked:!!p0.layoutLocked,thumbBlob:null,thumbVersion:p0.thumbVersion||THUMB_VERSION};merged.sourceLinks=Array.isArray(p0.sourceLinks)?p0.sourceLinks:normalizePhotoLinks(merged);delete merged.thumb;delete merged.thumbBlob;st.put(merged);if(blob)ts.put({id:merged.id,blob,version:merged.thumbVersion});rebuilt.set(merged.id,merged)}tx.oncomplete=resolve;tx.onerror=()=>reject(tx.error||new Error('photo snapshot restore failed'));tx.onabort=()=>reject(tx.error||new Error('photo snapshot restore aborted'))});
@@ -3431,7 +3483,7 @@ function applyBackupPayload(x){const incoming=x||{},arrayKeys=['memories','event
 async function restoreLocalRecovery(){if(!recoveryCandidate)return;if(scanLock){toast('أوقف الفحص الحالي قبل الاسترجاع ثم أعد المحاولة.');return}if(!confirm(`استعادة نسخة الأمان المحلية بتاريخ ${recoveryLabel(recoveryCandidate)}؟\nلن تُحذف الصور الأصلية من الجهاز.`))return;try{clearTimeout(safetyTimer);await clearScanProgress();await snapshotBeforeRestore();const x=structuredClone(recoveryCandidate);applyBackupPayload(x);if(Array.isArray(x.photoManifest))await replacePhotoSnapshot(x.photoManifest);await saveMainExact();await del('library','recoveryNoticeHidden');soundOn=!!state.settings.soundEnabled;recoveryCandidate=null;updateSoundButton();toast('تمت استعادة بيانات OsRa من النسخة المحلية.');renderNoAnim()}catch(e){console.error(e);toast('تعذرت استعادة النسخة المحلية.')}}
 async function saveMainExact(){await put('state',{key:'main',value:state})}
 async function snapshotBeforeRestore(){await put('state',{key:'preRestoreBackup',value:backupPayload(),savedAt:Date.now()})}
-async function writeBackupToHandle(forcePrompt=false){if(!backupFileHandle)return false;try{let q=await backupFileHandle.queryPermission({mode:'readwrite'});if(q!=='granted'&&forcePrompt)q=await backupFileHandle.requestPermission({mode:'readwrite'});if(q!=='granted')return false;const w=await backupFileHandle.createWritable();await w.write(JSON.stringify(await backupPayloadForExport(),null,2));await w.close();backupMeta.lastSavedAt=Date.now();backupMeta.lastAutoFileAt=Date.now();await put('library',{key:'backup',handle:backupFileHandle,name:backupFileHandle.name,lastSavedAt:backupMeta.lastSavedAt,lastAutoFileAt:backupMeta.lastAutoFileAt});return true}catch(e){console.warn('file backup failed',e);return false}}
+async function writeBackupToHandle(forcePrompt=false){if(!backupFileHandle)return false;try{let q=await backupFileHandle.queryPermission({mode:'readwrite'});if(q!=='granted'&&forcePrompt)q=await backupFileHandle.requestPermission({mode:'readwrite'});if(q!=='granted')return false;const text=JSON.stringify(await backupPayloadForExport(),null,2),w=await backupFileHandle.createWritable();try{await w.write(text);await w.close()}catch(error){await w.abort?.().catch(()=>{});throw error}backupMeta.lastSavedAt=Date.now();backupMeta.lastAutoFileAt=Date.now();await put('library',{key:'backup',handle:backupFileHandle,name:backupFileHandle.name,lastSavedAt:backupMeta.lastSavedAt,lastAutoFileAt:backupMeta.lastAutoFileAt});return true}catch(e){console.warn('file backup failed',e);return false}}
 async function backup(){if(window.showSaveFilePicker){if(await writeBackupToHandle(true)){toast('تم تحديث النسخة الاحتياطية في مكانها المحفوظ.');renderNoAnim();return}if(await chooseBackup())return}const payload=await backupPayloadForExport(),a=document.createElement('a'),u=URL.createObjectURL(new Blob([JSON.stringify(payload,null,2)],{type:'application/json'}));a.href=u;a.download='OsRa_Backup_'+today()+'.json';a.click();setTimeout(()=>URL.revokeObjectURL(u),1000);toast('تم تنزيل ملف النسخة الاحتياطية.')}
 async function maybeAutoFileBackup(){if(!backupFileHandle)return;const week=7*24*60*60*1000;if(Date.now()-(backupMeta.lastAutoFileAt||0)<week)return;const ok=await writeBackupToHandle(false);if(ok){toast('تم تحديث النسخة الاحتياطية الدورية تلقائيًا.')}else{console.info('Automatic file backup skipped: permission needs user action.')}}
 async function restoreSafety(){try{if(scanLock){toast('أوقف الفحص الحالي قبل الاسترجاع ثم أعد المحاولة.');return}const s=await get('state','safetyBackup');if(!s?.value){toast('لا توجد نسخة أمان محلية بعد.');return}if(!confirm('استرجاع آخر نسخة أمان محلية؟\nسيعود OsRa إلى تلك اللحظة، ولن تُحذف الصور الأصلية من الجهاز.'))return;clearTimeout(safetyTimer);await clearScanProgress();const x=s.value;if(x.app!=='OsRa')throw 0;await snapshotBeforeRestore();applyBackupPayload(x);if(Array.isArray(x.photoManifest))await replacePhotoSnapshot(x.photoManifest);await saveMainExact();soundOn=!!state.settings.soundEnabled;updateSoundButton();toast('تم استرجاع نسخة الأمان المحلية بالكامل.');renderNoAnim()}catch(e){console.error(e);toast('تعذر استرجاع نسخة الأمان المحلية.')}}
@@ -3591,7 +3643,7 @@ async function ensureLatestOsRa(){
     location.reload();
   },{once:true});
   try{
-    const reg=await navigator.serviceWorker.register('./sw.js?build=osra122-20261112-r7-full-merge',{updateViaCache:'none'});
+    const reg=await navigator.serviceWorker.register('./sw.js?build=osra122-20261207-r114-hq-integrity-link-safety',{updateViaCache:'none'});
     await reg.update().catch(()=>{});
     if(reg.waiting) reg.waiting.postMessage({type:'SKIP_WAITING'});
   }catch(e){console.warn('OsRa service worker update skipped',e)}

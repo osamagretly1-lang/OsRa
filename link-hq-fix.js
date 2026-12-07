@@ -1,10 +1,10 @@
-/* OsRa R113 — HQ relinking repair
+/* OsRa R114 — HQ relinking repair
  * Add this classic script after app.js and link-fix.js.
  * Does not change layout, styles, photo bytes, albums, or stored photo metadata.
  */
 (function installOsraHQRelinkRepair(){
   'use strict';
-  if (window.__osraHQRelinkRepair === 'R113-HQ-R3') return;
+  if (window.__osraHQRelinkRepair === 'R114-HQ-R4') return;
 
   window.linkHQSource = async function linkHQSourceR3(){
     if (!window.showDirectoryPicker || !window.isSecureContext) {
@@ -60,17 +60,27 @@
       // Validate every candidate file. Bounded concurrency avoids opening too many handles.
       const entries = [...candidates.values()];
       const verified = new Map();
-      let missingFiles = 0, sizeMismatches = 0, cursor = 0;
+      let missingFiles = 0, sizeMismatches = 0, originalIdentityMismatches = 0, cursor = 0;
       async function worker(){
         while (true) {
           const index = cursor++;
           if (index >= entries.length) return;
           const item = entries[index];
           try {
+            const photo = photos.get(item.photoId);
+            const expectedOriginal = Number(item.originalSize || item.size) || 0;
+            const photoSize = Number(photo?.size) || 0;
+            const expectedModified = Number(item.originalLastModified) || 0;
+            const photoModified = Number(photo?.lastModified) || 0;
+            if ((expectedOriginal > 0 && photoSize > 0 && expectedOriginal !== photoSize) ||
+                (expectedModified > 0 && photoModified > 0 && expectedModified !== photoModified)) {
+              originalIdentityMismatches++;
+              continue;
+            }
             const handle = await resolve(root, item.hqPath);
             const file = await handle.getFile();
             const expectedHQ = Number(item.hqSize) || 0;
-            if (expectedHQ > 0 && Number(file.size) !== expectedHQ) {
+            if (!(Number(file.size) > 0) || (expectedHQ > 0 && Number(file.size) !== expectedHQ)) {
               sizeMismatches++;
               continue;
             }
@@ -84,7 +94,7 @@
       await Promise.all(Array.from({length:Math.min(8, entries.length)}, worker));
 
       if (!verified.size) {
-        toast(`قرأت manifest لكن لم أتحقق من أي ملف. ملفات غير موجودة/غير قابلة للفتح: ${missingFiles}؛ أحجام غير مطابقة: ${sizeMismatches}.`);
+        toast(`قرأت manifest لكن لم أتحقق من أي ملف. ملفات غير موجودة/غير قابلة للفتح: ${missingFiles}؛ أحجام HQ غير مطابقة: ${sizeMismatches}؛ هوية الأصل غير مطابقة: ${originalIdentityMismatches}.`);
         return false;
       }
 
@@ -95,25 +105,26 @@
         catch (_) { datasetChanged = true; }
       }
 
-      hqSourceHandle = root;
-      hqSourceMeta = {
+      const nextMeta = {
         name: root.name || 'OsRa_HQ_Source',
         manifestVersion: Number(mf.version) || 2
       };
-      hqIndex = verified;
-
+      // Persist first; only publish the new in-memory link after IndexedDB succeeds.
       await put('library', {
         key:'hqSource',
         handle:root,
-        name:hqSourceMeta.name,
-        manifestVersion:hqSourceMeta.manifestVersion,
+        name:nextMeta.name,
+        manifestVersion:nextMeta.manifestVersion,
         items:[...verified.values()]
       });
+      hqSourceHandle = root;
+      hqSourceMeta = nextMeta;
+      hqIndex = verified;
 
       const note = datasetChanged
         ? '؛ اختلاف بصمة المجموعة لم يمنع الربط بعد التحقق من photoId والملفات'
         : '';
-      toast(`تم ربط ${verified.size} صورة HQ. غير موجودة بالمكتبة: ${unknownIds}؛ ملفات مفقودة: ${missingFiles}؛ أحجام غير مطابقة: ${sizeMismatches}؛ مسارات غير صالحة: ${invalidRows}؛ مكررات: ${duplicateIds}${note}.`);
+      toast(`تم ربط ${verified.size} صورة HQ. غير موجودة بالمكتبة: ${unknownIds}؛ ملفات مفقودة: ${missingFiles}؛ أحجام HQ غير مطابقة: ${sizeMismatches}؛ هوية الأصل غير مطابقة: ${originalIdentityMismatches}؛ مسارات غير صالحة: ${invalidRows}؛ مكررات: ${duplicateIds}${note}.`);
       renderNoAnim();
       return true;
     } catch (error) {
@@ -124,6 +135,6 @@
     }
   };
 
-  window.__osraHQRelinkRepair = 'R113-HQ-R3';
-  console.info('[OsRa] HQ relink repair loaded: R113-HQ-R3');
+  window.__osraHQRelinkRepair = 'R114-HQ-R4';
+  console.info('[OsRa] HQ relink repair loaded: R114-HQ-R4');
 })();
